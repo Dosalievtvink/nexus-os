@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { cardFilter, cardWrite } from '@nexus/core/directory'
+import { exploreRead, graphWrite } from '@nexus/core/graph'
 import { interactionFilter, relationFilter } from '@nexus/core/interactions'
 import { inventoryWrite, inventoryFilter } from '@nexus/core/arsenal'
 import { projectWriteSchema, taskWriteSchema, workFilter } from '@nexus/core/projects'
@@ -83,6 +84,13 @@ async function handle(request: NextRequest, context: Context) {
       limit('read', 180)
       return reply(await readOrWrite(request))
     }
+    if (request.method === 'GET' && ['graph', 'timeline', 'search'].includes(resource)) {
+      limit('read', 180)
+      const params = request.nextUrl.searchParams
+      const input = exploreRead.safeParse({ explore: resource, query: Object.fromEntries(params) })
+      if (!input.success || new Set(params.keys()).size !== params.size) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, input.data))
+    }
     if (request.method === 'GET' && (resource === 'interactions' || resource === 'relationships')) {
       limit('read', 180)
       const params = request.nextUrl.searchParams
@@ -104,6 +112,12 @@ async function handle(request: NextRequest, context: Context) {
       return reply(await readOrWrite(request, parsed.data))
     }
     if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'POST graph') {
+      limit('write', 60)
+      const command = graphWrite.safeParse(await body(request, 4096))
+      if (!command.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { explore: 'write', command: command.data }))
+    }
     if (resource === 'contacts' || resource === 'documents') {
       const kind = resource === 'contacts' ? 'contact' : 'document'
       if (request.method === 'GET') {

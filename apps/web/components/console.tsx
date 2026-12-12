@@ -9,6 +9,8 @@ import {
   Database,
   LayoutDashboard,
   Waypoints,
+  Network,
+  History,
   LogOut,
   RefreshCw,
   Search,
@@ -18,6 +20,11 @@ import {
 import { activeModules, type Dashboard, type Change, type Preferences, type MarkChange } from '@nexus/core'
 import { Bell, Command, FolderKanban, ListTodo, Boxes, ContactRound, Files, Ellipsis } from 'lucide-react'
 import dynamic from 'next/dynamic'
+const Graph = dynamic(() => import('./graph'), { loading: () => <p role="status">Загрузка графа…</p> })
+const Timeline = dynamic(() => import('./discovery').then((m) => m.Timeline), {
+  loading: () => <p role="status">Загрузка хронологии…</p>,
+})
+const SearchResults = dynamic(() => import('./discovery').then((m) => m.SearchResults))
 const Work = dynamic(() => import('./work'), { loading: () => <p role="status">Загрузка проектов…</p> })
 const Interactions = dynamic(() => import('./interactions'), {
   loading: () => <p role="status">Загрузка истории…</p>,
@@ -42,6 +49,8 @@ const icons = {
   contacts: ContactRound,
   vault: Files,
   catalog: Database,
+  graph: Network,
+  timeline: History,
   interactions: Waypoints,
   events: Activity,
   notifications: Bell,
@@ -106,7 +115,7 @@ function SignIn({ reload }: { reload: () => void }) {
 
 function Navigation({ section }: { section: string }) {
   const more = useRef<HTMLDialogElement>(null)
-  const secondary = ['contacts', 'vault', 'interactions', 'events', 'settings']
+  const secondary = ['contacts', 'vault', 'graph', 'timeline', 'interactions', 'events', 'settings']
   const extra = sections.filter((m) => secondary.includes(m.id))
   return (
     <>
@@ -159,7 +168,7 @@ function Navigation({ section }: { section: string }) {
   )
 }
 
-function Palette({ onClose }: { onClose: () => void }) {
+function Palette({ onClose, zone }: { onClose: () => void; zone: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [query, setQuery] = useState('')
   useEffect(() => {
@@ -167,7 +176,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   }, [])
   const results = commands.filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase()))
   return (
-    <dialog ref={ref} onClose={onClose} aria-label="Команды">
+    <dialog className="globalSearch" ref={ref} onClose={onClose} aria-label="Команды">
       <div className="row">
         <h2>Быстрый переход</h2>
         <button className="icon" aria-label="Закрыть" onClick={() => ref.current?.close()}>
@@ -176,7 +185,8 @@ function Palette({ onClose }: { onClose: () => void }) {
       </div>
       <input
         autoFocus
-        placeholder="Найти раздел"
+        placeholder="Раздел, объект или событие"
+        maxLength={100}
         aria-label="Найти раздел"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -187,7 +197,14 @@ function Palette({ onClose }: { onClose: () => void }) {
           {name}
         </Link>
       ))}
-      {!results.length && <p className="muted">Разделов не найдено</p>}
+      {query.trim() && (
+        <SearchResults
+          key={query.trim()}
+          term={query.trim()}
+          zone={zone}
+          close={() => ref.current?.close()}
+        />
+      )}
     </dialog>
   )
 }
@@ -400,6 +417,8 @@ export default function Console({ section }: { section: string }) {
             />
           )}
           {section === 'catalog' && <Catalog data={data} />}
+          {section === 'graph' && <Graph data={data} offline={offline} reload={reload} />}
+          {section === 'timeline' && <Timeline data={data} offline={offline} />}
           {section === 'interactions' && <Interactions data={data} offline={offline} />}
           {section === 'events' && <Events data={data} />}
           {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}
@@ -416,7 +435,7 @@ export default function Console({ section }: { section: string }) {
         </div>
       </main>
       <Banner data={data} />
-      {palette && <Palette onClose={() => setPalette(false)} />}
+      {palette && <Palette zone={data.settings.timezone} onClose={() => setPalette(false)} />}
     </div>
   )
 }

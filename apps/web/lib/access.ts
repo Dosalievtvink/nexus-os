@@ -2,12 +2,14 @@ import { createClient } from '@supabase/supabase-js'
 import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
+import { exploreArgs, graphNode, graphReceipt, searchHit, timelineRow } from '@nexus/core/graph'
 import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
 import { projectSchema, resultSchema } from '@nexus/core/projects'
 import { inventoryResult, modelSchema } from '@nexus/core/arsenal'
 
 export const errors = {
+  GRAPH_CONFLICT: [409, 'Граф изменился. Данные обновлены, повторите действие.'],
   INVALID: [400, 'Проверьте поля запроса.'],
   CARD_CONFLICT: [409, 'Карточка изменилась. Сверьте данные и откройте форму заново.'],
   ALREADY_LINKED: [409, 'Эта карточка уже связана с проектом.'],
@@ -71,6 +73,15 @@ async function remote(token: string, edit?: Operation) {
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && 'explore' in edit) {
+    const args = exploreArgs(edit)
+    const result =
+      edit.explore === 'write'
+        ? await db.rpc('change_graph', { command: args })
+        : await db.rpc('explore_page', { section: edit.explore, filters: args })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && 'stream' in edit) {
     const result = await db.rpc('activity_page', { stream: edit.stream, filters: activityFilters(edit) })
     if (result.error) throw new ApiError('UNAVAILABLE')
@@ -157,6 +168,27 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'explore' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    if (edit.explore === 'write') {
+      const failure = z
+        .object({
+          error: z.enum(['GRAPH_CONFLICT', 'ALREADY_LINKED', 'KEY_REUSED', 'MISSING', 'DENIED', 'INVALID']),
+        })
+        .safeParse(data)
+      if (failure.success) throw new ApiError(failure.data.error)
+      return graphReceipt.parse(data)
+    }
+    const items =
+      edit.explore === 'graph'
+        ? graphNode.array().parse(data)
+        : edit.explore === 'search'
+          ? searchHit.array().parse(data)
+          : timelineRow.array().parse(data)
+    if (edit.explore === 'timeline' && edit.query.id && !items.length) throw new ApiError('MISSING')
+    const limit = edit.explore === 'search' ? 20 : 50
+    return { items: items.slice(0, limit), next: items.length > limit ? items[limit - 1].id : null }
   }
   if (edit && 'stream' in edit) {
     if (!data) throw new ApiError('DENIED')

@@ -91,6 +91,7 @@ export type Operation =
   | import('@nexus/core/arsenal').InventoryOperation
   | import('@nexus/core/directory').CardOperation
   | import('@nexus/core/interactions').ActivityOperation
+  | import('@nexus/core/graph').ExploreOperation
 export type InboxPage = { items: NotificationItem[]; next: string | null }
 
 export const snapshotSchema = z.object({
@@ -201,6 +202,20 @@ export const modules = [
   },
   {
     ...ownerModule,
+    id: 'graph',
+    name: 'Граф связей',
+    description: 'Neural Database',
+    routes: ['/core/graph'],
+  },
+  {
+    ...ownerModule,
+    id: 'timeline',
+    name: 'Хронология',
+    description: 'Digital Timeline',
+    routes: ['/timeline'],
+  },
+  {
+    ...ownerModule,
     id: 'interactions',
     name: 'Взаимодействия',
     description: 'Interaction Engine · история объектов и связи',
@@ -244,6 +259,8 @@ export const modules = [
 ] satisfies NexusModule[]
 export const activeModules = modules.filter((m) => m.enabled)
 export const eventNames: Record<string, string> = {
+  'relationship.linked': 'Установлена связь',
+  'relationship.unlinked': 'Скрыта связь',
   'workspace.created': 'Среда создана',
   'contact.created': 'Контакт создан',
   'contact.updated': 'Контакт изменён',

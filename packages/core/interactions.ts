@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { eventNames } from '@nexus/core'
 
 export const sources = {
+  graph: 'Граф',
   projects: 'Проекты и задачи',
   inventory: 'Arsenal',
   directory: 'Контакты и документы',
@@ -14,6 +15,8 @@ export const kinds = {
   document: 'Документ',
 }
 export const relations: Record<string, string> = {
+  depends_on: 'Зависит от',
+  connected_to: 'Связан с',
   belongs_to: 'Относится к проекту',
   related_to: 'Связан с контактом',
   documented_by: 'Описан документом',
@@ -21,7 +24,7 @@ export const relations: Record<string, string> = {
   assigned_to: 'Назначен проекту',
 }
 const uuid = z.uuid()
-const source = z.enum(['projects', 'inventory', 'directory'])
+const source = z.enum(['projects', 'inventory', 'directory', 'graph'])
 export const interactionFilter = z
   .strictObject({
     id: uuid.optional(),
@@ -54,17 +57,17 @@ export function activityFilters(op: ActivityOperation) {
   return { ...op.query, actions }
 }
 
-const object = z.strictObject({
+export const entitySchema = z.strictObject({
   id: uuid,
   kind: z.enum(['project', 'component', 'task', 'contact', 'document']),
   title: z.string(),
   archived: z.boolean(),
   project_id: uuid.nullable(),
 })
-const row = { id: uuid, timestamp: z.iso.datetime({ offset: true }), origin: object }
+const row = { id: uuid, timestamp: z.iso.datetime({ offset: true }), origin: entitySchema }
 export const interactionSchema = z.strictObject({
   ...row,
-  destination: object.nullable(),
+  destination: entitySchema.nullable(),
   relationshipType: z.string().nullable(),
   source,
   action: z.string(),
@@ -73,12 +76,12 @@ export const interactionSchema = z.strictObject({
 })
 export const relationshipSchema = z.strictObject({
   ...row,
-  destination: object,
+  destination: entitySchema,
   relationshipType: z.string(),
   hidden: z.boolean(),
   inactive: z.boolean(),
 })
-export type Entity = z.infer<typeof object>
+export type Entity = z.infer<typeof entitySchema>
 export type Interaction = z.infer<typeof interactionSchema>
 export type Relationship = z.infer<typeof relationshipSchema>
 export type ActivityPage<T> = { items: T[]; next: string | null }

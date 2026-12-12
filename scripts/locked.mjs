@@ -34,6 +34,9 @@ try {
     'contacts',
     'documents',
     'interactions',
+    'graph',
+    'timeline',
+    'search?q=test',
     'relationships?entityId=' + crypto.randomUUID(),
   ]) {
     const result = await fetch(base + resource, {

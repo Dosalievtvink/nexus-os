@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Operation } from '@nexus/core'
 import { activityFilters } from '@nexus/core/interactions'
+import { exploreArgs } from '@nexus/core/graph'
 
 export const owner = '00000000-0000-4000-8000-000000000001'
 const baseline = '202612120001_foundation.sql'
@@ -120,6 +121,17 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
         'select public.foundation_snapshot() as snapshot',
       )
       return rows[0].snapshot
+    }
+    if ('explore' in edit) {
+      const body = JSON.stringify(exploreArgs(edit))
+      const { rows } =
+        edit.explore === 'write'
+          ? await tx.query<{ result: unknown }>('select public.change_graph($1::jsonb) as result', [body])
+          : await tx.query<{ result: unknown }>('select public.explore_page($1,$2::jsonb) as result', [
+              edit.explore,
+              body,
+            ])
+      return rows[0].result
     }
     if ('stream' in edit) {
       const { rows } = await tx.query<{ result: unknown }>(

@@ -11,10 +11,11 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5",
-    "@fontsource-variable/space-grotesk": "^5",
     "@fontsource-variable/jetbrains-mono": "^5",
+    "@fontsource-variable/space-grotesk": "^5",
     "@nexus/core": "*",
     "@supabase/supabase-js": "^2.90.0",
+    "@xyflow/react": "^12.12.1",
     "lucide-react": "latest",
     "next": "16.5.1",
     "react": "^19.2.0",

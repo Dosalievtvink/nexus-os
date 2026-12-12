@@ -52,6 +52,7 @@ export function useRecords<T, C, R>(
       if (
         e instanceof Failure &&
         [
+          'GRAPH_CONFLICT',
           'CARD_CONFLICT',
           'ALREADY_LINKED',
           'PROJECT_CONFLICT',
