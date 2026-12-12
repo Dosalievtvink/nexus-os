@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { NextResponse, type NextRequest } from 'next/server'
 import { commandFilter, commandRequest, scadaFilter, deviceFilter, deviceWrite } from '@nexus/core/devices'
-import { cardFilter, cardWrite } from '@nexus/core/directory'
+import { cardFilter, cardWrite, uploadLimit } from '@nexus/core/directory'
 import { exploreRead, graphWrite } from '@nexus/core/graph'
 import { interactionFilter, relationFilter } from '@nexus/core/interactions'
 import { inventoryWrite, inventoryFilter } from '@nexus/core/arsenal'
@@ -106,7 +106,7 @@ async function vault(request: NextRequest) {
   const { bucket, prefix } = await documentBucket(request, doc)
   if (upload) {
     const size = Number(request.headers.get('content-length'))
-    if (!Number.isInteger(size) || size <= 0 || size > 5 * 1024 * 1024 || !request.body)
+    if (!Number.isInteger(size) || size <= 0 || size > uploadLimit || !request.body)
       throw new ApiError('INVALID')
     let name: string
     try {

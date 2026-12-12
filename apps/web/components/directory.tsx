@@ -18,6 +18,7 @@ import {
 import { eventNames, type Dashboard } from '@nexus/core'
 import {
   cardSection,
+  uploadLimit,
   cardPath,
   type Card,
   type CardKind,
@@ -288,9 +289,10 @@ function Files({ id, fetchedAt }: { id: string; fetchedAt: string }) {
       active = false
     }
   }, [version, path, fetchedAt])
+  const limitLabel = uploadLimit === 4_500_000 ? '4,5 МБ' : '5 МиБ'
   async function upload(file: File) {
-    if (!file.size || file.size > 5242880) {
-      fail('Допустимый размер от 1 байта до 5 МБ.')
+    if (!file.size || file.size > uploadLimit) {
+      fail('Допустимый размер от 1 байта до ' + limitLabel + '.')
       return
     }
     lock(true)
@@ -314,7 +316,7 @@ function Files({ id, fetchedAt }: { id: string; fetchedAt: string }) {
   return (
     <section className="card stack">
       <h2>Файлы и версии</h2>
-      <small>Приватное хранилище · PDF, PNG, JPG, MD и TXT до 5 МБ · до 100 последних версий</small>
+      <small>Приватное хранилище · PDF, PNG, JPG, MD и TXT до {limitLabel} · до 100 последних версий</small>
       <input
         aria-label="Загрузить файл"
         style={{ width: '100%' }}
