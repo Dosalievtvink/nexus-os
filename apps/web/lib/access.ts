@@ -1,0 +1,121 @@
+import { createClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+import { settingsSchema, snapshotSchema, type Login, type Preferences } from '@nexus/core'
+import type { NextRequest } from 'next/server'
+
+export const errors = {
+  INVALID: [400, 'Проверьте поля запроса.'],
+  AUTH: [401, 'Требуется вход в NEXUS OS.'],
+  DENIED: [403, 'Доступ закрыт.'],
+  CONFLICT: [409, 'Настройки уже изменились. Обновите данные и повторите правку.'],
+  LIMIT: [429, 'Слишком много запросов. Повторите через минуту.'],
+  CONFIG: [503, 'Подключение к Supabase не настроено.'],
+  UNAVAILABLE: [503, 'Не удалось связаться с сервисом. Повторите позже.'],
+  MISSING: [404, 'Маршрут не найден.'],
+} as const
+export class ApiError extends Error {
+  constructor(public code: keyof typeof errors) {
+    super(code)
+  }
+}
+export const cookieName = process.env.NODE_ENV === 'production' ? '__Host-nexus' : 'nexus'
+const envSchema = z.object({
+  SUPABASE_URL: z.url({ protocol: /^https$/ }),
+  SUPABASE_PUBLISHABLE_KEY: z.string().startsWith('sb_publishable_'),
+  NEXUS_OWNER_ID: z.uuid(),
+  NEXUS_ORIGIN: z.url({ protocol: process.env.NODE_ENV === 'production' ? /^https$/ : /^https?$/ }),
+})
+function configuration() {
+  const parsed = envSchema.safeParse(process.env)
+  if (!parsed.success) throw new ApiError('CONFIG')
+  return parsed.data
+}
+export function isLab(request: NextRequest) {
+  if (process.env.NODE_ENV !== 'development' || !process.env.NEXUS_LAB_ROOT) return false
+  if (!/^127\.0\.0\.1:(3000|3217)$/.test(request.headers.get('host') || '')) throw new ApiError('DENIED')
+  return true
+}
+export function checkOrigin(request: NextRequest) {
+  const allowed = isLab(request) ? 'http://' + request.headers.get('host') : configuration().NEXUS_ORIGIN
+  if (request.headers.get('origin') !== allowed) throw new ApiError('DENIED')
+}
+
+function client(jwt?: string) {
+  const cfg = configuration()
+  return createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      headers: jwt ? { Authorization: 'Bearer ' + jwt } : {},
+      fetch: (input, init) =>
+        fetch(input, { ...init, cache: 'no-store', signal: AbortSignal.timeout(10000) }),
+    },
+  })
+}
+async function remote(token: string, edit?: Preferences) {
+  const db = client(token)
+  const { data, error } = await db.auth.getUser(token)
+  if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
+  if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit) {
+    const { revision, ...fields } = edit
+    const result = await db
+      .from('settings')
+      .update(fields)
+      .eq('revision', revision)
+      .select('display_name,timezone,clock_seconds,show_catalog,revision')
+      .maybeSingle()
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
+  const result = await db.rpc('foundation_snapshot')
+  if (result.error) throw new ApiError('UNAVAILABLE')
+  return result.data
+}
+
+export async function readOrWrite(request: NextRequest, edit?: Preferences) {
+  const local = isLab(request)
+  let data: unknown
+  if (process.env.NODE_ENV === 'development' && local) {
+    const { laboratory } = await import('./lab')
+    data = await laboratory(edit)
+  } else {
+    configuration()
+    const jwt = request.cookies.get(cookieName)?.value
+    if (!jwt) throw new ApiError('AUTH')
+    data = await remote(jwt, edit)
+  }
+  if (!data) throw new ApiError(edit ? 'CONFLICT' : 'DENIED')
+  if (edit) return settingsSchema.parse(data)
+  return { ...snapshotSchema.parse(data), local, fetchedAt: new Date().toISOString() }
+}
+
+export async function signIn({ email, password, code }: Login) {
+  const db = client()
+  const result = await db.auth.signInWithPassword({ email, password })
+  const user = result.data.user
+  const factor = user?.factors?.find((f) => f.factor_type === 'totp' && f.status === 'verified')
+  if (!user || user.id !== configuration().NEXUS_OWNER_ID || !factor) {
+    if (result.data.session) await db.auth.signOut({ scope: 'local' })
+    throw new ApiError(result.error?.status === 429 ? 'LIMIT' : 'AUTH')
+  }
+  const { data, error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code })
+  if (error || !data) {
+    await db.auth.signOut({ scope: 'local' })
+    throw new ApiError(error?.status === 429 ? 'LIMIT' : 'AUTH')
+  }
+  try {
+    if (!(await remote(data.access_token))) throw new ApiError('DENIED')
+    return { token: data.access_token, maxAge: Math.min(3600, data.expires_in) }
+  } catch (e) {
+    await db.auth.signOut({ scope: 'local' })
+    throw e
+  }
+}
+
+export async function signOut(request: NextRequest) {
+  const token = request.cookies.get(cookieName)?.value
+  if (token && !isLab(request)) {
+    const { error } = await client().auth.admin.signOut(token, 'local')
+    if (error && error.status !== 401 && error.status !== 403) throw new ApiError('UNAVAILABLE')
+  }
+}

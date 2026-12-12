@@ -18,7 +18,9 @@
     "start": "npm run start -w @nexus/web",
     "check:memory": "node --test tests/memory.test.mjs",
     "test": "node --test tests/*.test.*",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:locked": "node scripts/locked.mjs",
+    "progress": "node scripts/progress.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",

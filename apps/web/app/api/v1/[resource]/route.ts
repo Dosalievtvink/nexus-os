@@ -1,0 +1,107 @@
+import { NextResponse, type NextRequest } from 'next/server'
+import { settingsSchema, loginSchema } from '@nexus/core'
+import { ApiError, errors, readOrWrite, checkOrigin, cookieName, isLab, signIn, signOut } from '@/lib/access'
+
+export const dynamic = 'force-dynamic'
+type Context = { params: Promise<{ resource: string }> }
+const reply = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
+
+function clearAccess(response: NextResponse) {
+  response.cookies.set(cookieName, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+  })
+}
+const counters = {
+  login: { start: 0, count: 0 },
+  read: { start: 0, count: 0 },
+  write: { start: 0, count: 0 },
+}
+function limit(key: keyof typeof counters, count: number) {
+  const bucket = counters[key]
+  if (Date.now() - bucket.start >= 60000) {
+    bucket.start = Date.now()
+    bucket.count = 0
+  }
+  if (++bucket.count > count) throw new ApiError('LIMIT')
+}
+
+async function body(request: NextRequest) {
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json')
+    throw new ApiError('INVALID')
+  const reader = request.body?.getReader()
+  if (!reader) throw new ApiError('INVALID')
+  const decoder = new TextDecoder()
+  let bytes = 0,
+    text = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    if (bytes > 4096) {
+      await reader.cancel()
+      throw new ApiError('INVALID')
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+  try {
+    return JSON.parse(text + decoder.decode()) as unknown
+  } catch {
+    throw new ApiError('INVALID')
+  }
+}
+
+async function handle(request: NextRequest, context: Context) {
+  const { resource } = await context.params
+  const action = request.method + ' ' + resource
+  const logout = action === 'DELETE session'
+  let clearCookie = false
+  try {
+    if (action === 'GET health') return reply({ status: 'ok' })
+    if (action === 'GET dashboard') {
+      limit('read', 180)
+      return reply(await readOrWrite(request))
+    }
+    if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'PUT settings') {
+      limit('write', 60)
+      const parsed = settingsSchema.safeParse(await body(request))
+      if (!parsed.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, parsed.data))
+    }
+    if (action === 'POST session' && !isLab(request)) {
+      limit('login', 10)
+      const parsed = loginSchema.safeParse(await body(request))
+      if (!parsed.success) throw new ApiError('INVALID')
+      const session = await signIn(parsed.data)
+      const response = reply({ ok: true })
+      response.cookies.set(cookieName, session.token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        maxAge: session.maxAge,
+      })
+      return response
+    }
+    if (logout) {
+      clearCookie = true
+      await signOut(request)
+      const response = reply({ ok: true })
+      clearAccess(response)
+      return response
+    }
+    throw new ApiError('MISSING')
+  } catch (error) {
+    const code = error instanceof ApiError ? error.code : 'UNAVAILABLE'
+    const [status, message] = errors[code]
+    const response = reply({ error: { code, message } }, status)
+    if (clearCookie) clearAccess(response)
+    return response
+  }
+}
+export { handle as GET, handle as POST, handle as PUT, handle as DELETE }
