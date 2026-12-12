@@ -1,4 +1,6 @@
 @import './workspace.css';
+@import './dashboard.css';
+@import './inbox.css';
 :root {
   color-scheme: dark;
   --bg: #03060c;

@@ -80,6 +80,16 @@ test('Empty snapshot and recoverable error', async ({ page, request }) => {
       : route.fulfill({
           json: {
             ...snapshot,
+            layout: {
+              ...snapshot.layout,
+              profiles: snapshot.layout.profiles.map((p: { id: string }) => ({
+                ...p,
+                widgets: [
+                  { id: 'catalog', size: 'half' },
+                  { id: 'events', size: 'half' },
+                ],
+              })),
+            },
             events: [],
             projects: [],
             settings: { ...snapshot.settings, show_catalog: true },

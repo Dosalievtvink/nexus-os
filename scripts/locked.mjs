@@ -24,7 +24,13 @@ try {
   assert.equal(dashboard.status, 503)
   assert.equal((await dashboard.json()).error.code, 'CONFIG')
   assert.match(dashboard.headers.get('cache-control'), /no-store/)
-  console.log('OK · Production health only, unconfigured dashboard stays closed.')
+  for (const resource of ['notifications', 'layout', 'channels']) {
+    const result = await fetch(base + resource, { method: resource === 'notifications' ? 'GET' : 'PUT' })
+    assert.equal(result.status, 503)
+    assert.equal((await result.json()).error.code, 'CONFIG')
+    assert.match(result.headers.get('cache-control'), /no-store/)
+  }
+  console.log('OK · Production health only, unconfigured private endpoints stay closed.')
 } finally {
   server.close()
   await app.close()

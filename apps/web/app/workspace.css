@@ -125,8 +125,7 @@ kbd {
   font: 11px var(--mono);
 }
 .shell main,
-.card,
-.panels > div {
+.card {
   min-width: 0;
 }
 .shell main {
@@ -219,12 +218,7 @@ i {
 .heroText .ghost:hover {
   background: #0e4d63;
 }
-.panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
+
 .card {
   padding: 23px 24px 16px;
 }
@@ -393,10 +387,7 @@ footer {
   .card {
     padding: 20px 17px 14px;
   }
-  .panels {
-    gap: 14px;
-    grid-template-columns: minmax(0, 1.3fr) minmax(275px, 1fr);
-  }
+
   .heroText {
     max-width: 65%;
   }
@@ -437,9 +428,7 @@ footer {
   nav a {
     font-size: 12px;
   }
-  .panels {
-    grid-template-columns: 1fr 1fr;
-  }
+
   header {
     height: 60px;
     padding: 0 16px;
@@ -450,10 +439,6 @@ footer {
   }
 }
 @media (max-width: 760px) {
-  .panels {
-    grid-template-columns: 100%;
-    gap: 16px;
-  }
   .shell .stack {
     gap: 16px;
   }

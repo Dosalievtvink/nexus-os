@@ -1,15 +1,68 @@
 // Development only. Never install this Auth fixture in Supabase.
 import { PGlite } from '@electric-sql/pglite'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { Preferences } from '@nexus/core'
+import type { Operation } from '@nexus/core'
 
 export const owner = '00000000-0000-4000-8000-000000000001'
-export async function createLab(root: string, directory?: string) {
-  const db = new PGlite(directory)
-  const { rows } = await db.query("select to_regclass('public.profiles') as present")
-  if (!(rows[0] as { present: string | null }).present) {
-    await db.exec(`
+const baseline = '202612120001_foundation.sql'
+const baselineHash = 'ebd45a6118249ce052cd8e7bc15eb723b21b4ccf0c9a52d4ea6905ebe0841fc8'
+const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+
+export async function archiveLab(db: PGlite, directory: string) {
+  await mkdir(directory, { recursive: true })
+  const data = Buffer.from(await (await db.dumpDataDir('gzip')).arrayBuffer())
+  const file = join(directory, Date.now() + '-' + randomUUID() + '.tar.gz')
+  await writeFile(file, data, { flag: 'wx' })
+  await writeFile(file + '.sha256', digest(data), { flag: 'wx' })
+  return file
+}
+export async function restoreLab(file: string) {
+  const data = await readFile(file)
+  if (digest(data) !== (await readFile(file + '.sha256', 'utf8')).trim())
+    throw Error('Backup checksum mismatch')
+  const db = new PGlite({ loadDataDir: new Blob([new Uint8Array(data)]) })
+  await db.waitReady
+  return db
+}
+
+export async function migrateLab(db: PGlite, root: string, backupDir?: string) {
+  const dir = join(root, 'supabase/migrations')
+  const names = (await readdir(dir)).filter((name) => name.endsWith('.sql')).sort()
+  const files = await Promise.all(
+    names.map(async (name) => {
+      const source = (await readFile(join(dir, name), 'utf8')).replace(/\r\n/g, '\n')
+      const sql = /^\s*begin;([\s\S]+)commit;\s*$/i.exec(source)?.[1]
+      if (!sql) throw Error('Missing transaction wrapper: ' + name)
+      return { name, sql, hash: digest(source) }
+    }),
+  )
+  if (files[0]?.name !== baseline || files[0].hash !== baselineHash)
+    throw Error('Unexpected baseline migration')
+  const {
+    rows: [state],
+  } = await db.query<{ legacy: boolean; tracked: boolean; auth: boolean }>(`
+    select to_regclass('public.profiles') is not null as legacy,
+           to_regclass('nexus_lab.migrations') is not null as tracked,
+           to_regclass('auth.users') is not null as auth
+  `)
+  const history = state.tracked
+    ? (
+        await db.query<{ name: string; hash: string }>(
+          'select name,hash from nexus_lab.migrations order by name',
+        )
+      ).rows
+    : state.legacy
+      ? [{ name: baseline, hash: baselineHash }]
+      : []
+  if (history.some((row, i) => files[i]?.name !== row.name || files[i].hash !== row.hash))
+    throw Error('Applied migration changed, missing or out of order')
+  if (state.tracked && history.length === files.length) return
+  if (state.legacy && backupDir) await archiveLab(db, backupDir)
+  await db.transaction(async (tx) => {
+    if (!state.auth)
+      await tx.exec(`
       create role authenticated;
       create role anon;
       create schema auth;
@@ -20,13 +73,32 @@ export async function createLab(root: string, directory?: string) {
         $$ select jsonb_build_object('aal',current_setting('lab.aal',true)) $$;
       grant usage on schema auth to authenticated;
     `)
-    const dir = join(root, 'supabase/migrations')
-    for (const file of (await readdir(dir)).filter((name) => name.endsWith('.sql')).sort()) {
-      await db.exec(await readFile(join(dir, file), 'utf8'))
+    if (!state.tracked) {
+      await tx.exec(`
+        create schema nexus_lab;
+        create table nexus_lab.migrations(name text primary key, hash text not null,
+          applied_at timestamptz not null default now());
+      `)
+      if (state.legacy)
+        await tx.query('insert into nexus_lab.migrations(name,hash) values($1,$2)', [baseline, baselineHash])
     }
-    await provision(db, root, owner)
+    for (const { name, sql, hash } of files.slice(history.length)) {
+      await tx.exec(sql)
+      await tx.query('insert into nexus_lab.migrations(name,hash) values($1,$2)', [name, hash])
+    }
+  })
+}
+export async function createLab(root: string, directory?: string) {
+  const db = new PGlite(directory)
+  try {
+    await migrateLab(db, root, directory ? directory + '-backups' : undefined)
+    const { rows } = await db.query('select 1 from public.profiles where id=$1', [owner])
+    if (!rows.length) await provision(db, root, owner)
+    return db
+  } catch (error) {
+    await db.close()
+    throw error
   }
-  return db
 }
 
 export async function provision(db: PGlite, root: string, id: string) {
@@ -38,7 +110,7 @@ export async function provision(db: PGlite, root: string, id: string) {
   })
 }
 
-export async function queryLab(db: PGlite, edit?: Preferences, id = owner, aal = 'aal2') {
+export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = 'aal2') {
   return db.transaction(async (tx) => {
     await tx.query("select set_config('lab.user_id',$1,true), set_config('lab.aal',$2,true)", [id, aal])
     await tx.exec('set local role authenticated')
@@ -47,6 +119,36 @@ export async function queryLab(db: PGlite, edit?: Preferences, id = owner, aal =
         'select public.foundation_snapshot() as snapshot',
       )
       return rows[0].snapshot
+    }
+    if ('state' in edit) {
+      const { rows } = await tx.query<{ page: unknown }>(
+        'select public.notification_page($1,$2,$3) as page',
+        [edit.level, edit.state, edit.before ?? null],
+      )
+      return rows[0].page
+    }
+    if ('read' in edit) {
+      const { rows } = await tx.query(
+        'update public.notifications set read_at=case when $1 then now() else null end where id=$2 returning id',
+        [edit.read, edit.id],
+      )
+      return rows[0] ?? null
+    }
+    if ('channels' in edit) {
+      const { rows } = await tx.query(
+        `update public.settings set channels=$1::jsonb where revision=$2
+        returning display_name,timezone,clock_seconds,show_catalog,revision`,
+        [JSON.stringify(edit.channels), edit.revision],
+      )
+      return rows[0] ?? null
+    }
+    if ('layout' in edit) {
+      const { rows } = await tx.query(
+        `update public.settings set layout=$1::jsonb where revision=$2
+        returning display_name,timezone,clock_seconds,show_catalog,revision`,
+        [JSON.stringify(edit.layout), edit.revision],
+      )
+      return rows[0] ?? null
     }
     const { display_name, timezone, clock_seconds, show_catalog, revision } = edit
     const { rows } = await tx.query(
@@ -61,7 +163,7 @@ export async function queryLab(db: PGlite, edit?: Preferences, id = owner, aal =
 }
 
 const local = globalThis as typeof globalThis & { nexusDb?: Promise<PGlite> }
-export async function laboratory(edit?: Preferences) {
+export async function laboratory(edit?: Operation) {
   if (process.env.NODE_ENV !== 'development' || !process.env.NEXUS_LAB_ROOT) throw Error('Lab disabled')
   const root = process.env.NEXUS_LAB_ROOT
   local.nexusDb ??= createLab(root, join(root, '.local', process.env.NEXUS_E2E === '1' ? 'e2e' : 'lab'))

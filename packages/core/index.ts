@@ -13,7 +13,84 @@ export const settingsSchema = z.strictObject({
   show_catalog: z.boolean(),
   revision: z.int().positive().max(2147483647),
 })
+export const widgets = {
+  catalog: 'Каталог',
+  connections: 'Подключения',
+  events: 'Журнал событий',
+  summary: 'Сводка',
+  notifications: 'Уведомления',
+} as const
+const widgetSchema = z.strictObject({
+  id: z.enum(Object.keys(widgets) as [keyof typeof widgets, ...(keyof typeof widgets)[]]),
+  size: z.enum(['half', 'full']),
+})
+export const layoutSchema = z
+  .strictObject({
+    active: z.uuidv4(),
+    profiles: z
+      .array(
+        z.strictObject({
+          id: z.uuidv4(),
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(32)
+            .regex(/^[^\x00-\x1f\x7f]+$/),
+          widgets: z
+            .array(widgetSchema)
+            .max(Object.keys(widgets).length)
+            .refine((list) => new Set(list.map((w) => w.id)).size === list.length),
+        }),
+      )
+      .min(1)
+      .max(6),
+  })
+  .refine(
+    ({ active, profiles }) =>
+      profiles.some((p) => p.id === active) &&
+      new Set(profiles.map((p) => p.id)).size === profiles.length &&
+      new Set(profiles.map((p) => p.name.toLowerCase())).size === profiles.length,
+  )
+export const layoutChangeSchema = z.strictObject({
+  layout: layoutSchema,
+  revision: settingsSchema.shape.revision,
+})
+export type Layout = z.infer<typeof layoutSchema>
+export type Widget = z.infer<typeof widgetSchema>
+export const channelsSchema = z
+  .strictObject({ inbox: z.boolean(), banner: z.boolean() })
+  .refine((c) => c.inbox || !c.banner)
+export const channelChangeSchema = z.strictObject({
+  channels: channelsSchema,
+  revision: settingsSchema.shape.revision,
+})
+export type Change = Preferences | z.infer<typeof layoutChangeSchema> | z.infer<typeof channelChangeSchema>
+export const notificationSchema = z.object({
+  id: z.uuid(),
+  event_id: z.uuid(),
+  type: z.string(),
+  level: z.enum(['info', 'warning', 'critical']),
+  created_at: z.iso.datetime({ offset: true }),
+  read_at: z.iso.datetime({ offset: true }).nullable(),
+})
+export const markSchema = z.strictObject({ id: z.uuid(), read: z.boolean() })
+export const filterSchema = z.strictObject({
+  level: z.enum(['all', 'info', 'warning', 'critical']).default('all'),
+  state: z.enum(['all', 'read', 'unread']).default('all'),
+  before: z.uuid().optional(),
+})
+export type NotificationItem = z.infer<typeof notificationSchema>
+export type MarkChange = z.infer<typeof markSchema>
+export type InboxFilter = z.infer<typeof filterSchema>
+export type Operation = Change | MarkChange | InboxFilter
+export type InboxPage = { items: NotificationItem[]; next: string | null }
+
 export const snapshotSchema = z.object({
+  layout: layoutSchema,
+  channels: channelsSchema,
+  unread: z.int().nonnegative(),
+  recent: z.array(notificationSchema),
   workspace: z.string(),
   settings: settingsSchema,
   projects: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string().nullable() })),
@@ -32,3 +109,90 @@ export type Preferences = z.infer<typeof settingsSchema>
 export type Snapshot = z.infer<typeof snapshotSchema>
 export type Login = z.infer<typeof loginSchema>
 export type Dashboard = Snapshot & { local: boolean; fetchedAt: string }
+
+export interface NexusModule {
+  id: string
+  name: string
+  description: string
+  version: string
+  enabled: boolean
+  routes: string[]
+  permissions: string[]
+  eventSubscriptions: string[]
+  widgets: Widget['id'][]
+  commands: { label: string; href: string }[]
+}
+const ownerModule = {
+  version: '1.0.0',
+  enabled: true,
+  permissions: ['owner'],
+  eventSubscriptions: [],
+  widgets: [],
+  commands: [],
+}
+export const modules = [
+  {
+    ...ownerModule,
+    id: 'dashboard',
+    name: 'Command Center',
+    description: 'Состояние рабочей среды',
+    routes: ['/dashboard'],
+    widgets: ['summary', 'connections'],
+  },
+  {
+    ...ownerModule,
+    id: 'catalog',
+    name: 'Каталог',
+    description: 'Проекты и оборудование',
+    routes: ['/catalog'],
+    widgets: ['catalog'],
+    commands: [{ label: 'Найти оборудование', href: '/catalog?view=equipment' }],
+  },
+  {
+    ...ownerModule,
+    id: 'events',
+    name: 'Журнал событий',
+    description: 'Последние действия',
+    routes: ['/events'],
+    widgets: ['events'],
+  },
+  {
+    ...ownerModule,
+    id: 'notifications',
+    name: 'Уведомления',
+    description: 'Входящие события',
+    routes: ['/notifications'],
+    eventSubscriptions: [
+      'workspace.created',
+      'settings.updated',
+      'layout.updated',
+      'deployment.completed',
+      'deployment.failed',
+      'device.disconnected',
+      'device.threshold.critical',
+      'backup.failed',
+    ],
+    widgets: ['notifications'],
+    commands: [{ label: 'Непрочитанные', href: '/notifications?state=unread' }],
+  },
+  {
+    ...ownerModule,
+    id: 'settings',
+    name: 'Настройки',
+    description: 'Профиль и каналы',
+    routes: ['/settings'],
+    commands: [{ label: 'Каналы уведомлений', href: '/settings?view=channels' }],
+  },
+] satisfies NexusModule[]
+export const activeModules = modules.filter((m) => m.enabled)
+export const eventNames: Record<string, string> = {
+  'workspace.created': 'Среда создана',
+  'settings.updated': 'Настройки сохранены',
+  'layout.updated': 'Раскладка сохранена',
+  'channels.updated': 'Каналы уведомлений изменены',
+  'deployment.completed': 'Деплой завершён',
+  'deployment.failed': 'Ошибка деплоя',
+  'device.disconnected': 'Устройство отключилось',
+  'device.threshold.critical': 'Превышен критический порог',
+  'backup.failed': 'Ошибка резервного копирования',
+}

@@ -1,5 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { settingsSchema, loginSchema } from '@nexus/core'
+import {
+  settingsSchema,
+  loginSchema,
+  layoutChangeSchema,
+  channelChangeSchema,
+  markSchema,
+  filterSchema,
+} from '@nexus/core'
 import { ApiError, errors, readOrWrite, checkOrigin, cookieName, isLab, signIn, signOut } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
@@ -16,6 +23,12 @@ function clearAccess(response: NextResponse) {
     maxAge: 0,
   })
 }
+const writes = [
+  ['PUT settings', settingsSchema],
+  ['PUT layout', layoutChangeSchema],
+  ['PUT notifications', markSchema],
+  ['PUT channels', channelChangeSchema],
+] as const
 const counters = {
   login: { start: 0, count: 0 },
   read: { start: 0, count: 0 },
@@ -66,10 +79,17 @@ async function handle(request: NextRequest, context: Context) {
       limit('read', 180)
       return reply(await readOrWrite(request))
     }
+    if (action === 'GET notifications') {
+      limit('read', 180)
+      const parsed = filterSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+      if (!parsed.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, parsed.data))
+    }
     if (request.method !== 'GET') checkOrigin(request)
-    if (action === 'PUT settings') {
+    const schema = writes.find(([key]) => key === action)?.[1]
+    if (schema) {
       limit('write', 60)
-      const parsed = settingsSchema.safeParse(await body(request))
+      const parsed = schema.safeParse(await body(request))
       if (!parsed.success) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, parsed.data))
     }

@@ -13,7 +13,8 @@
   "scripts": {
     "dev": "npm run dev -w @nexus/web",
     "dev:local": "node scripts/local.mjs",
-    "typecheck": "npm run typecheck -w @nexus/web",
+    "typecheck": "npm run typecheck -w @nexus/web && tsc -p tests/tsconfig.json",
+    "lab:check-backup": "node scripts/check-backup.mjs",
     "build": "npm run build -w @nexus/web",
     "start": "npm run start -w @nexus/web",
     "check:memory": "node --test tests/memory.test.mjs",

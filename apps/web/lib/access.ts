@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { settingsSchema, snapshotSchema, type Login, type Preferences } from '@nexus/core'
+import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
 
 export const errors = {
@@ -51,11 +51,30 @@ function client(jwt?: string) {
     },
   })
 }
-async function remote(token: string, edit?: Preferences) {
+async function remote(token: string, edit?: Operation) {
   const db = client(token)
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && 'state' in edit) {
+    const result = await db.rpc('notification_page', {
+      p_level: edit.level,
+      p_state: edit.state,
+      p_before: edit.before ?? null,
+    })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
+  if (edit && 'read' in edit) {
+    const result = await db
+      .from('notifications')
+      .update({ read_at: edit.read ? new Date().toISOString() : null })
+      .eq('id', edit.id)
+      .select('id')
+      .maybeSingle()
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit) {
     const { revision, ...fields } = edit
     const result = await db
@@ -72,7 +91,7 @@ async function remote(token: string, edit?: Preferences) {
   return result.data
 }
 
-export async function readOrWrite(request: NextRequest, edit?: Preferences) {
+export async function readOrWrite(request: NextRequest, edit?: Operation) {
   const local = isLab(request)
   let data: unknown
   if (process.env.NODE_ENV === 'development' && local) {
@@ -83,6 +102,14 @@ export async function readOrWrite(request: NextRequest, edit?: Preferences) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'read' in edit) {
+    if (!data) throw new ApiError('MISSING')
+    return { ok: true }
+  }
+  if (edit && 'state' in edit) {
+    const items = z.array(notificationSchema).parse(data)
+    return { items: items.slice(0, 20), next: items.length > 20 ? items[19].id : null }
   }
   if (!data) throw new ApiError(edit ? 'CONFLICT' : 'DENIED')
   if (edit) return settingsSchema.parse(data)

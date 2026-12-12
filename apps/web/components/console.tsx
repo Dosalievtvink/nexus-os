@@ -14,42 +14,26 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
-import type { Dashboard, Login, Preferences } from '@nexus/core'
+import { activeModules, type Dashboard, type Change, type Preferences, type MarkChange } from '@nexus/core'
+import { Bell, Command } from 'lucide-react'
 import { Mark } from './mark'
 import { Catalog, Events, Overview, Settings } from './panels'
+import { Banner, Channels, Inbox } from './inbox'
+import { api, Failure } from './api'
+import { useSearchParams } from 'next/navigation'
 
-const sections = [
-  { id: 'dashboard', name: 'Command Center', icon: LayoutDashboard },
-  { id: 'catalog', name: 'Каталог', icon: Database },
-  { id: 'events', name: 'Журнал событий', icon: Activity },
-  { id: 'settings', name: 'Настройки', icon: Settings2 },
-]
-
-class Failure extends Error {
-  constructor(
-    public code: string,
-    message: string,
-  ) {
-    super(message)
-  }
+const icons = {
+  dashboard: LayoutDashboard,
+  catalog: Database,
+  events: Activity,
+  notifications: Bell,
+  settings: Settings2,
 }
-async function api<T>(path: string, method = 'GET', body?: Preferences | Login): Promise<T> {
-  try {
-    const res = await fetch('/api/v1/' + path, {
-      method,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Failure(data.error.code, data.error.message)
-    return data as T
-  } catch (e) {
-    if (e instanceof Failure) throw e
-    throw new Failure('NETWORK', 'Нет ответа от сервера. Проверьте соединение.')
-  }
-}
+const sections = activeModules.map((m) => ({ ...m, icon: icons[m.id as keyof typeof icons] ?? Command }))
+const commands = sections.flatMap((m) => [
+  { name: m.name, href: m.routes[0], icon: m.icon },
+  ...m.commands.map((c) => ({ name: c.label, href: c.href, icon: m.icon })),
+])
 
 function SignIn({ reload }: { reload: () => void }) {
   const [status, setStatus] = useState('')
@@ -105,12 +89,14 @@ function SignIn({ reload }: { reload: () => void }) {
 function Navigation({ section }: { section: string }) {
   return (
     <nav aria-label="Разделы">
-      {sections.map(({ id, name, icon: Icon }) => (
-        <Link key={id} href={'/' + id} aria-current={section === id ? 'page' : undefined}>
-          <Icon size={19} />
-          <span>{name}</span>
-        </Link>
-      ))}
+      {sections
+        .filter((m) => m.id !== 'notifications')
+        .map(({ id, name, icon: Icon }) => (
+          <Link key={id} href={'/' + id} aria-current={section === id ? 'page' : undefined}>
+            <Icon size={19} />
+            <span>{name}</span>
+          </Link>
+        ))}
     </nav>
   )
 }
@@ -121,7 +107,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     ref.current?.showModal()
   }, [])
-  const results = sections.filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const results = commands.filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase()))
   return (
     <dialog ref={ref} onClose={onClose} aria-label="Команды">
       <div className="row">
@@ -137,8 +123,8 @@ function Palette({ onClose }: { onClose: () => void }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {results.map(({ id, name, icon: Icon }) => (
-        <Link key={id} href={'/' + id} onClick={() => ref.current?.close()}>
+      {results.map(({ href, name, icon: Icon }) => (
+        <Link key={href} href={href} onClick={() => ref.current?.close()}>
           <Icon size={17} />
           {name}
         </Link>
@@ -150,6 +136,8 @@ function Palette({ onClose }: { onClose: () => void }) {
 
 export default function Console({ section }: { section: string }) {
   const [data, setData] = useState<Dashboard>()
+  const [expired, setExpired] = useState(false)
+  const channelsFirst = useSearchParams().get('view') === 'channels'
   const [failure, setFailure] = useState<Failure>()
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
@@ -162,6 +150,7 @@ export default function Console({ section }: { section: string }) {
       const next = await api<Dashboard>('dashboard')
       if (seq === latest.current) {
         setData(next)
+        setExpired(false)
         setFailure(undefined)
       }
     } catch (e) {
@@ -197,10 +186,46 @@ export default function Console({ section }: { section: string }) {
       window.removeEventListener('keydown', keyboard)
     }
   }, [reload])
-  async function save(prefs: Preferences) {
+  useEffect(() => {
+    if (!data) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void reload()
+    }
+    const stale = setTimeout(() => setExpired(true), 90000)
+    const poll = setInterval(refresh, 60000)
+    const onVisible = () => {
+      if (Date.now() - Date.parse(data.fetchedAt) > 60000) refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(poll)
+      clearTimeout(stale)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [data, reload])
+  async function save(edit: Change) {
     try {
-      const saved = await api<Preferences>('settings', 'PUT', prefs)
-      setData((prev) => (prev ? { ...prev, settings: saved } : prev))
+      const path = 'layout' in edit ? 'layout' : 'channels' in edit ? 'channels' : 'settings'
+      const saved = await api<Preferences>(path, 'PUT', edit)
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: saved,
+              ...('layout' in edit ? { layout: edit.layout } : {}),
+              ...('channels' in edit ? { channels: edit.channels } : {}),
+            }
+          : prev,
+      )
+      await reload()
+    } catch (err) {
+      if (err instanceof Failure && ['AUTH', 'DENIED', 'CONFLICT'].includes(err.code)) await reload()
+      throw err
+    }
+  }
+  async function mark(edit: MarkChange) {
+    try {
+      await api('notifications', 'PUT', edit)
       await reload()
     } catch (err) {
       if (err instanceof Failure && ['AUTH', 'DENIED'].includes(err.code)) await reload()
@@ -246,7 +271,9 @@ export default function Console({ section }: { section: string }) {
         </div>
       </main>
     )
-  const stale = offline || !!failure
+  const stale = offline || !!failure || expired
+  const status = offline ? 'offline' : expired ? 'stale' : failure ? 'error' : loading ? 'loading' : 'online'
+  const channels = <Channels data={data} save={save} disabled={loading || offline} />
   return (
     <div className="shell">
       <aside>
@@ -275,6 +302,14 @@ export default function Console({ section }: { section: string }) {
             <span>Команды</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <Link
+            className="bell"
+            aria-label={'Уведомления · ' + data.unread + ' непрочитанных'}
+            href="/notifications"
+          >
+            <Bell size={19} />
+            {data.unread > 0 && <b>{data.unread > 99 ? '99+' : data.unread}</b>}
+          </Link>
           <button className="icon" aria-label="Обновить данные" onClick={reload} disabled={loading}>
             <RefreshCw size={18} className={loading ? 'spin' : ''} />
           </button>
@@ -288,13 +323,18 @@ export default function Console({ section }: { section: string }) {
           {stale && (
             <p className="notice" role="alert">
               <CircleAlert size={16} />
-              {offline ? 'Нет сети.' : failure?.message} Показан последний снимок.
+              {offline ? 'Нет сети.' : (failure?.message ?? 'Данные устарели.')} Показан последний снимок.
             </p>
           )}
-          {section === 'dashboard' && <Overview data={data} stale={stale} />}
+          {section === 'dashboard' && (
+            <Overview data={data} status={status} save={save} disabled={loading || offline} />
+          )}
           {section === 'catalog' && <Catalog data={data} />}
           {section === 'events' && <Events data={data} />}
+          {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}
+          {section === 'settings' && channelsFirst && channels}
           {section === 'settings' && <Settings data={data} save={save} disabled={loading || offline} />}
+          {section === 'settings' && !channelsFirst && channels}
           <footer>
             <span>
               Снимок от{' '}
@@ -304,6 +344,7 @@ export default function Console({ section }: { section: string }) {
           </footer>
         </div>
       </main>
+      <Banner data={data} />
       {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
   )

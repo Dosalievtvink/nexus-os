@@ -17,6 +17,9 @@ import {
 } from 'lucide-react'
 import { timezones, type Dashboard, type Preferences } from '@nexus/core'
 import { Core } from './mark'
+import { activeProfile, LayoutBar, LayoutEditor, type Update } from './layouts'
+import { widgets, eventNames, type Widget } from '@nexus/core'
+import { Recent } from './inbox'
 
 function Clock({ settings }: { settings: Preferences }) {
   const [now, setNow] = useState(() => new Date())
@@ -50,15 +53,110 @@ function Clock({ settings }: { settings: Preferences }) {
   )
 }
 
-export function Overview({ data, stale }: { data: Dashboard; stale: boolean }) {
+type Status = 'online' | 'offline' | 'stale' | 'error' | 'loading'
+const statuses = {
+  online: 'На связи',
+  offline: 'Нет сети',
+  stale: 'Данные устарели',
+  error: 'Ошибка обновления',
+  loading: 'Обновление…',
+}
+
+function Connections({ data, status }: { data: Dashboard; status: Status }) {
+  return (
+    <section className="card">
+      <div className="row">
+        <h2>Подключения</h2>
+        <Server size={18} className="muted" />
+      </div>
+      <div className="service">
+        <span>{data.local ? 'PGlite' : 'Supabase'}</span>
+        <small className={status === 'online' ? 'success' : 'warning'}>
+          <i />
+          {status === 'online' ? 'Подключено' : statuses[status]}
+        </small>
+      </div>
+      {['IoT Gateway', 'E.D.I.T.H.'].map((s) => (
+        <div key={s} className="service">
+          <span>{s}</span>
+          <small>
+            <i />
+            Не подключено
+          </small>
+        </div>
+      ))}
+    </section>
+  )
+}
+function Summary({ data }: { data: Dashboard }) {
+  const active = data.projects.filter((p) =>
+    ['Planning', 'In Development', 'Testing', 'Operational'].includes(p.status ?? ''),
+  ).length
+  const missing = data.projects.filter((p) => p.status === null).length
+  return (
+    <section className="card">
+      <div className="row">
+        <h2>Сводка</h2>
+        <Activity size={18} />
+      </div>
+      <div className="summary">
+        <span>
+          <b>{data.projects.length}</b>Всего проектов
+        </span>
+        <span>
+          <b>{missing === data.projects.length && missing > 0 ? '—' : active}</b>Активных
+        </span>
+        <span>
+          <b>{data.components.length}</b>Позиций оборудования
+        </span>
+        <span>
+          <b>{data.unread}</b>Непрочитанных
+        </span>
+      </div>
+      {missing > 0 && (
+        <small className="warning">Без статуса · {missing}. Эти проекты не включены в число активных.</small>
+      )}
+    </section>
+  )
+}
+
+export function Overview({
+  data,
+  status,
+  save,
+  disabled,
+}: {
+  data: Dashboard
+  status: Status
+  save: Update
+  disabled: boolean
+}) {
+  const [editing, setEditing] = useState(false)
+  const list = activeProfile(data.layout).widgets
+  const standard =
+    list.map((w) => w.id).join(',') === 'catalog,connections,events' && list.every((w) => w.size === 'half')
+  function content(id: Widget['id']) {
+    switch (id) {
+      case 'catalog':
+        return <Catalog data={data} compact />
+      case 'events':
+        return <Events data={data} compact />
+      case 'connections':
+        return <Connections data={data} status={status} />
+      case 'summary':
+        return <Summary data={data} />
+      case 'notifications':
+        return <Recent data={data} />
+    }
+  }
   return (
     <>
       <section className="hero">
         <Core />
         <div className="heroText">
-          <span className={'tag ' + (stale ? 'warning' : 'success')}>
+          <span className={'tag ' + (status === 'online' ? 'success' : 'warning')}>
             <i />
-            NEXUS CORE · {stale ? 'НЕТ СВЯЗИ' : 'НА СВЯЗИ'}
+            NEXUS CORE · {statuses[status].toUpperCase()}
           </span>
           <Clock settings={data.settings} />
           <Link href="/settings" className="ghost">
@@ -67,34 +165,34 @@ export function Overview({ data, stale }: { data: Dashboard; stale: boolean }) {
           </Link>
         </div>
       </section>
-      <div className="panels">
-        {data.settings.show_catalog ? <Catalog data={data} compact /> : <Events data={data} compact />}
-        <div className="stack">
-          <section className="card">
-            <div className="row">
-              <h2>Подключения</h2>
-              <Server size={18} className="muted" />
-            </div>
-            <div className="service">
-              <span>{data.local ? 'PGlite' : 'Supabase'}</span>
-              <small className={stale ? 'warning' : 'success'}>
-                <i />
-                {stale ? 'Нет связи' : 'Подключено'}
-              </small>
-            </div>
-            {['IoT Gateway', 'E.D.I.T.H.'].map((s) => (
-              <div key={s} className="service">
-                <span>{s}</span>
-                <small>
-                  <i />
-                  Не подключено
-                </small>
-              </div>
-            ))}
-          </section>
-          {data.settings.show_catalog && <Events data={data} compact />}
-        </div>
+      <LayoutBar data={data} save={save} open={() => setEditing(true)} disabled={disabled} />
+      <div className={'widgetGrid ' + (standard ? 'standard' : '')} aria-busy={status === 'loading'}>
+        {list.map((w) => (
+          <div
+            role="region"
+            aria-label={'Виджет · ' + widgets[w.id]}
+            key={w.id}
+            className={'widget ' + w.size}
+            data-widget={w.id}
+            data-status={status}
+            data-demo={data.local}
+          >
+            {status !== 'online' && <div className="widgetStatus">{statuses[status]}</div>}
+            {content(w.id)}
+          </div>
+        ))}
       </div>
+      {!list.length && (
+        <section className="card stack">
+          <h2>В этом профиле нет виджетов</h2>
+          <button onClick={() => setEditing(true)} className="ghost">
+            Добавить виджеты
+          </button>
+        </section>
+      )}
+      {editing && (
+        <LayoutEditor data={data} disabled={disabled} save={save} close={() => setEditing(false)} />
+      )}
     </>
   )
 }
@@ -177,7 +275,7 @@ export function Events({ data, compact = false }: { data: Dashboard; compact?: b
           <div key={e.id} className="event">
             <span className="recordIcon">{created ? <Database size={16} /> : <Check size={17} />}</span>
             <div>
-              {created ? 'Среда создана' : e.type === 'settings.updated' ? 'Настройки сохранены' : e.type}
+              {eventNames[e.type] ?? e.type}
               <small>
                 {new Date(e.created_at).toLocaleString('ru-RU', {
                   timeZone: data.settings.timezone,
@@ -204,14 +302,16 @@ export function Settings({
   save: (p: Preferences) => Promise<void>
   disabled: boolean
 }) {
-  const [edit, setEdit] = useState(data.settings)
+  const [draft, setDraft] = useState<Preferences>()
+  const edit = draft ?? data.settings
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const outdated = edit.revision !== data.settings.revision
   const changed = JSON.stringify(edit) !== JSON.stringify(data.settings)
   function change(fields: Partial<Preferences>) {
-    setEdit({ ...edit, ...fields })
+    const next = { ...edit, ...fields }
+    setDraft(JSON.stringify(next) === JSON.stringify(data.settings) ? undefined : next)
     setSaved(false)
     setError('')
   }
@@ -222,6 +322,7 @@ export function Settings({
     setError('')
     try {
       await save(edit)
+      setDraft(undefined)
       setSaved(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка сохранения')
@@ -229,9 +330,6 @@ export function Settings({
       setSaving(false)
     }
   }
-  useEffect(() => {
-    if (saved) setEdit(data.settings)
-  }, [saved, data.settings])
   return (
     <section className="card preferences">
       <div className="row">
