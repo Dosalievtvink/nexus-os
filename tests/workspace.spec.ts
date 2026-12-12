@@ -2,7 +2,9 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 import type { Dashboard } from '@nexus/core'
 
 async function load(request: APIRequestContext): Promise<Dashboard> {
-  const result = await (await request.get('/api/v1/dashboard')).json()
+  const response = await request.get('/api/v1/dashboard')
+  expect(response.status()).toBe(200)
+  const result = await response.json()
   expect(result.local).toBe(true)
   return result
 }

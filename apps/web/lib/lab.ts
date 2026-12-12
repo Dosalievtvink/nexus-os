@@ -120,6 +120,21 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
       )
       return rows[0].snapshot
     }
+    if ('list' in edit) {
+      const { rows } = await tx.query<{ result: unknown }>('select public.project_page($1,$2,$3) as result', [
+        edit.id ?? null,
+        edit.list === 'tasks',
+        edit.offset,
+      ])
+      return rows[0].result
+    }
+    if ('action' in edit) {
+      const { rows } = await tx.query<{ result: unknown }>(
+        'select public.change_project($1::jsonb) as result',
+        [JSON.stringify(edit)],
+      )
+      return rows[0].result
+    }
     if ('state' in edit) {
       const { rows } = await tx.query<{ page: unknown }>(
         'select public.notification_page($1,$2,$3) as page',
@@ -166,6 +181,8 @@ const local = globalThis as typeof globalThis & { nexusDb?: Promise<PGlite> }
 export async function laboratory(edit?: Operation) {
   if (process.env.NODE_ENV !== 'development' || !process.env.NEXUS_LAB_ROOT) throw Error('Lab disabled')
   const root = process.env.NEXUS_LAB_ROOT
-  local.nexusDb ??= createLab(root, join(root, '.local', process.env.NEXUS_E2E === '1' ? 'e2e' : 'lab'))
+  const test = process.env.NEXUS_E2E === '1'
+  const inMemory = test && process.env.NEXUS_E2E_MEMORY === '1'
+  local.nexusDb ??= createLab(root, inMemory ? undefined : join(root, '.local', test ? 'e2e' : 'lab'))
   return queryLab(await local.nexusDb, edit)
 }

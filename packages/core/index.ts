@@ -83,13 +83,14 @@ export const filterSchema = z.strictObject({
 export type NotificationItem = z.infer<typeof notificationSchema>
 export type MarkChange = z.infer<typeof markSchema>
 export type InboxFilter = z.infer<typeof filterSchema>
-export type Operation = Change | MarkChange | InboxFilter
+export type Operation = Change | MarkChange | InboxFilter | import('@nexus/core/projects').ProjectOperation
 export type InboxPage = { items: NotificationItem[]; next: string | null }
 
 export const snapshotSchema = z.object({
   layout: layoutSchema,
   channels: channelsSchema,
   unread: z.int().nonnegative(),
+  openTasks: z.int().nonnegative(),
   recent: z.array(notificationSchema),
   workspace: z.string(),
   settings: settingsSchema,
@@ -141,6 +142,25 @@ export const modules = [
   },
   {
     ...ownerModule,
+    id: 'projects',
+    name: 'Проекты',
+    description: 'Проекты и этапы',
+    routes: ['/projects'],
+    commands: [
+      { label: 'Создать проект', href: '/projects?new=1' },
+      { label: 'Архив проектов', href: '/projects?archive=1' },
+    ],
+  },
+  {
+    ...ownerModule,
+    id: 'tasks',
+    name: 'Задачи',
+    description: 'Общая доска Kanban',
+    routes: ['/tasks'],
+    commands: [{ label: 'Создать задачу', href: '/tasks?new=1' }],
+  },
+  {
+    ...ownerModule,
     id: 'catalog',
     name: 'Каталог',
     description: 'Проекты и оборудование',
@@ -187,6 +207,23 @@ export const modules = [
 export const activeModules = modules.filter((m) => m.enabled)
 export const eventNames: Record<string, string> = {
   'workspace.created': 'Среда создана',
+  'project.created': 'Проект создан',
+  'project.updated': 'Проект обновлён',
+  'project.archived': 'Проект в архиве',
+  'project.restored': 'Проект восстановлен',
+  'task.created': 'Задача создана',
+  'task.updated': 'Задача изменена',
+  'task.completed': 'Задача выполнена',
+  'task.reopened': 'Задача возобновлена',
+  'task.moved': 'Задача перемещена',
+  'milestone.created': 'Этап создан',
+  'milestone.updated': 'Этап изменён',
+  'component.linked': 'Компонент связан с проектом',
+  'component.unlinked': 'Связь с компонентом снята',
+  'resource.created': 'Материал добавлен',
+  'resource.updated': 'Материал изменён',
+  'resource.hidden': 'Материал скрыт',
+  'resource.restored': 'Материал восстановлен',
   'settings.updated': 'Настройки сохранены',
   'layout.updated': 'Раскладка сохранена',
   'channels.updated': 'Каналы уведомлений изменены',

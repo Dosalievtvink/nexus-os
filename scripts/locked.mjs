@@ -24,8 +24,10 @@ try {
   assert.equal(dashboard.status, 503)
   assert.equal((await dashboard.json()).error.code, 'CONFIG')
   assert.match(dashboard.headers.get('cache-control'), /no-store/)
-  for (const resource of ['notifications', 'layout', 'channels']) {
-    const result = await fetch(base + resource, { method: resource === 'notifications' ? 'GET' : 'PUT' })
+  for (const resource of ['notifications', 'layout', 'channels', 'projects', 'tasks']) {
+    const result = await fetch(base + resource, {
+      method: ['notifications', 'projects', 'tasks'].includes(resource) ? 'GET' : 'PUT',
+    })
     assert.equal(result.status, 503)
     assert.equal((await result.json()).error.code, 'CONFIG')
     assert.match(result.headers.get('cache-control'), /no-store/)

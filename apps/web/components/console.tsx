@@ -15,7 +15,9 @@ import {
   X,
 } from 'lucide-react'
 import { activeModules, type Dashboard, type Change, type Preferences, type MarkChange } from '@nexus/core'
-import { Bell, Command } from 'lucide-react'
+import { Bell, Command, FolderKanban, ListTodo } from 'lucide-react'
+import dynamic from 'next/dynamic'
+const Work = dynamic(() => import('./work'), { loading: () => <p role="status">Загрузка проектов…</p> })
 import { Mark } from './mark'
 import { Catalog, Events, Overview, Settings } from './panels'
 import { Banner, Channels, Inbox } from './inbox'
@@ -24,6 +26,8 @@ import { useSearchParams } from 'next/navigation'
 
 const icons = {
   dashboard: LayoutDashboard,
+  projects: FolderKanban,
+  tasks: ListTodo,
   catalog: Database,
   events: Activity,
   notifications: Bell,
@@ -92,7 +96,13 @@ function Navigation({ section }: { section: string }) {
       {sections
         .filter((m) => m.id !== 'notifications')
         .map(({ id, name, icon: Icon }) => (
-          <Link key={id} href={'/' + id} aria-current={section === id ? 'page' : undefined}>
+          <Link
+            key={id}
+            href={'/' + id}
+            className={'nav-' + id}
+            aria-label={name}
+            aria-current={section === id ? 'page' : undefined}
+          >
             <Icon size={19} />
             <span>{name}</span>
           </Link>
@@ -328,6 +338,9 @@ export default function Console({ section }: { section: string }) {
           )}
           {section === 'dashboard' && (
             <Overview data={data} status={status} save={save} disabled={loading || offline} />
+          )}
+          {(section === 'projects' || section === 'tasks') && (
+            <Work section={section} data={data} reload={reload} offline={offline} />
           )}
           {section === 'catalog' && <Catalog data={data} />}
           {section === 'events' && <Events data={data} />}

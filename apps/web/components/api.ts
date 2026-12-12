@@ -7,7 +7,11 @@ export class Failure extends Error {
     super(message)
   }
 }
-export async function api<T>(path: string, method = 'GET', body?: Change | MarkChange | Login): Promise<T> {
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  body?: Change | MarkChange | Login | import('@nexus/core/projects').WorkWrite,
+): Promise<T> {
   try {
     const res = await fetch('/api/v1/' + path, {
       method,

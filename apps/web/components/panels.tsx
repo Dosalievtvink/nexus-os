@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { activeStates } from '@nexus/core/projects'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
@@ -89,9 +90,7 @@ function Connections({ data, status }: { data: Dashboard; status: Status }) {
   )
 }
 function Summary({ data }: { data: Dashboard }) {
-  const active = data.projects.filter((p) =>
-    ['Planning', 'In Development', 'Testing', 'Operational'].includes(p.status ?? ''),
-  ).length
+  const active = data.projects.filter((p) => activeStates.includes(p.status ?? '')).length
   const missing = data.projects.filter((p) => p.status === null).length
   return (
     <section className="card">
@@ -111,6 +110,11 @@ function Summary({ data }: { data: Dashboard }) {
         </span>
         <span>
           <b>{data.unread}</b>Непрочитанных
+        </span>
+        <span>
+          <Link href="/tasks">
+            <b>{data.openTasks}</b>Открытых задач
+          </Link>
         </span>
       </div>
       {missing > 0 && (
@@ -236,7 +240,9 @@ export function Catalog({ data, compact = false }: { data: Dashboard; compact?: 
       {list.slice(0, compact ? 6 : undefined).map((item) => (
         <div className="record" key={item.id}>
           <span className="recordIcon">{projects ? <Layers3 size={18} /> : <Boxes size={18} />}</span>
-          <span>{item.name}</span>
+          <span>
+            {'status' in item ? <Link href={'/projects?id=' + item.id}>{item.name}</Link> : item.name}
+          </span>
           <small>
             {'status' in item
               ? (item.status ?? 'Без статуса')

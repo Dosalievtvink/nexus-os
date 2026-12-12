@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
+import { projectSchema, resultSchema } from '@nexus/core/projects'
 
 export const errors = {
   INVALID: [400, 'Проверьте поля запроса.'],
@@ -11,7 +12,11 @@ export const errors = {
   LIMIT: [429, 'Слишком много запросов. Повторите через минуту.'],
   CONFIG: [503, 'Подключение к Supabase не настроено.'],
   UNAVAILABLE: [503, 'Не удалось связаться с сервисом. Повторите позже.'],
-  MISSING: [404, 'Маршрут не найден.'],
+  MISSING: [404, 'Запись не найдена.'],
+  NAME_TAKEN: [409, 'Проект с этим названием уже есть. Проверьте и архив.'],
+  PROJECT_CONFLICT: [409, 'Проект изменился. Обновите карточку перед повторной правкой.'],
+  ARCHIVED: [409, 'Статус архива изменился. Сначала обновите карточку.'],
+  KEY_REUSED: [409, 'Этот запрос уже использован для другой операции.'],
 } as const
 export class ApiError extends Error {
   constructor(public code: keyof typeof errors) {
@@ -56,6 +61,18 @@ async function remote(token: string, edit?: Operation) {
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && ('action' in edit || 'list' in edit)) {
+    const result =
+      'list' in edit
+        ? await db.rpc('project_page', {
+            selected: edit.id ?? null,
+            board: edit.list === 'tasks',
+            start_at: edit.offset,
+          })
+        : await db.rpc('change_project', { command: edit })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && 'state' in edit) {
     const result = await db.rpc('notification_page', {
       p_level: edit.level,
@@ -102,6 +119,29 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'action' in edit) {
+    const failure = z
+      .object({
+        error: z.enum([
+          'INVALID',
+          'NAME_TAKEN',
+          'MISSING',
+          'PROJECT_CONFLICT',
+          'ARCHIVED',
+          'DENIED',
+          'KEY_REUSED',
+        ]),
+      })
+      .safeParse(data)
+    if (failure.success) throw new ApiError(failure.data.error)
+    return resultSchema.parse(data)
+  }
+  if (edit && 'list' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    const items = z.array(projectSchema).parse(data)
+    if (edit.id && !items.length) throw new ApiError('MISSING')
+    return { items: items.slice(0, 40), next: items.length > 40 ? edit.offset + 40 : null }
   }
   if (edit && 'read' in edit) {
     if (!data) throw new ApiError('MISSING')

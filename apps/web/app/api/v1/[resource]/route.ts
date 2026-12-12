@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { projectWriteSchema, taskWriteSchema, workFilter } from '@nexus/core/projects'
 import {
   settingsSchema,
   loginSchema,
@@ -43,7 +44,7 @@ function limit(key: keyof typeof counters, count: number) {
   if (++bucket.count > count) throw new ApiError('LIMIT')
 }
 
-async function body(request: NextRequest) {
+async function body(request: NextRequest, maxSize = 4096) {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json')
     throw new ApiError('INVALID')
   const reader = request.body?.getReader()
@@ -55,7 +56,7 @@ async function body(request: NextRequest) {
     const { value, done } = await reader.read()
     if (done) break
     bytes += value.byteLength
-    if (bytes > 4096) {
+    if (bytes > maxSize) {
       await reader.cancel()
       throw new ApiError('INVALID')
     }
@@ -86,6 +87,21 @@ async function handle(request: NextRequest, context: Context) {
       return reply(await readOrWrite(request, parsed.data))
     }
     if (request.method !== 'GET') checkOrigin(request)
+    if (resource === 'projects' || resource === 'tasks') {
+      if (request.method === 'GET') {
+        limit('read', 180)
+        const query = workFilter.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+        if (!query.success) throw new ApiError('INVALID')
+        return reply(await readOrWrite(request, { list: resource, ...query.data }))
+      }
+      if (request.method === 'POST') {
+        limit('write', 60)
+        const schema = resource === 'projects' ? projectWriteSchema : taskWriteSchema
+        const parsed = schema.safeParse(await body(request, 12288))
+        if (!parsed.success) throw new ApiError('INVALID')
+        return reply(await readOrWrite(request, parsed.data))
+      }
+    }
     const schema = writes.find(([key]) => key === action)?.[1]
     if (schema) {
       limit('write', 60)
