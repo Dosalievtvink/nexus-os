@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { deviceFilter, deviceWrite } from '@nexus/core/devices'
 import { cardFilter, cardWrite } from '@nexus/core/directory'
 import { exploreRead, graphWrite } from '@nexus/core/graph'
 import { interactionFilter, relationFilter } from '@nexus/core/interactions'
@@ -111,7 +112,20 @@ async function handle(request: NextRequest, context: Context) {
       if (!parsed.success) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, parsed.data))
     }
+    if (action === 'GET devices') {
+      limit('read', 180)
+      const params = request.nextUrl.searchParams
+      const query = deviceFilter.safeParse(Object.fromEntries(params))
+      if (!query.success || new Set(params.keys()).size !== params.size) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { devices: 'read', query: query.data }))
+    }
     if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'POST devices') {
+      limit('write', 60)
+      const command = deviceWrite.safeParse(await body(request, 4096))
+      if (!command.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { devices: 'write', command: command.data }))
+    }
     if (action === 'POST graph') {
       limit('write', 60)
       const command = graphWrite.safeParse(await body(request, 4096))

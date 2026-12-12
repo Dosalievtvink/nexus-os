@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { deviceSchema, deviceReceipt } from '@nexus/core/devices'
 import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
@@ -11,6 +12,7 @@ import { inventoryResult, modelSchema } from '@nexus/core/arsenal'
 export const errors = {
   GRAPH_CONFLICT: [409, 'Граф изменился. Данные обновлены, повторите действие.'],
   INVALID: [400, 'Проверьте поля запроса.'],
+  DEVICE_CONFLICT: [409, 'Устройство изменилось. Проверьте актуальные данные и повторите действие.'],
   CARD_CONFLICT: [409, 'Карточка изменилась. Сверьте данные и откройте форму заново.'],
   ALREADY_LINKED: [409, 'Эта карточка уже связана с проектом.'],
   STOCK_CONFLICT: [409, 'Остатки или модель изменились. Откройте форму заново и проверьте количество.'],
@@ -84,6 +86,14 @@ async function remote(token: string, edit?: Operation) {
   }
   if (edit && 'stream' in edit) {
     const result = await db.rpc('activity_page', { stream: edit.stream, filters: activityFilters(edit) })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
+  if (edit && 'devices' in edit) {
+    const result =
+      edit.devices === 'read'
+        ? await db.rpc('device_page', { selected: edit.query.id ?? null, after_id: edit.query.after ?? null })
+        : await db.rpc('change_device', { command: edit.command })
     if (result.error) throw new ApiError('UNAVAILABLE')
     return result.data
   }
@@ -198,6 +208,29 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
         : relationshipSchema.array().parse(data)
     if (edit.stream === 'interactions' && edit.query.id && !items.length) throw new ApiError('MISSING')
     return { items: items.slice(0, 30), next: items.length > 30 ? items[29].id : null }
+  }
+  if (edit && 'devices' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    if (edit.devices === 'write') {
+      const failure = z
+        .object({
+          error: z.enum([
+            'DEVICE_CONFLICT',
+            'ALREADY_LINKED',
+            'MISSING',
+            'ARCHIVED',
+            'DENIED',
+            'INVALID',
+            'KEY_REUSED',
+          ]),
+        })
+        .safeParse(data)
+      if (failure.success) throw new ApiError(failure.data.error)
+      return deviceReceipt.parse(data)
+    }
+    const items = deviceSchema.array().parse(data)
+    if (edit.query.id && !items.length) throw new ApiError('MISSING')
+    return { items: items.slice(0, 40), next: items.length > 40 ? items[39].id : null }
   }
   if (edit && 'directory' in edit) {
     if (!data) throw new ApiError('DENIED')

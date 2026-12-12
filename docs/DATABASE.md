@@ -103,6 +103,14 @@ directory_page возвращает 41 строку для определени�
 
 graph_state хранит координаты, ревизию исходного узла и последний ключ записи. Узел связан составным FK с entities. change_graph проверяет активного владельца с aal2, блокирует пространство, проверяет видимость обеих сторон и версию. Для ручных рёбер connected_to и depends_on используется relationships. Скрытие заполняет archived_at, повторное добавление возвращает прежнее ребро. События graph входят в interactions вместе с domain_interactions из 007. Перемещение узла не создаёт событий в хронологии. Прямой записи в graph_state у клиента нет.
 
+## Реестр устройств · миграция 009
+
+[SQL](../supabase/migrations/202612130009_devices.sql) вводит сущность device. Идентификатор devices.id совпадает с entities.id. Составной внешний ключ проверяет пространство и вид. Таблица хранит название, контроллер, версию прошивки, URL и revision. Начальные connection = unknown, last_seen_at, rssi и uptime_seconds равны null. В device_capabilities ключ (device_id, capability) описывает поддержку, allowed по умолчанию false. В device_configs ключ (device_id, version). Новая версия добавляется отдельной строкой. Обе таблицы ссылаются на устройство в том же пространстве.
+
+Каждый материал device переносится в отдельную карточку с исходными UUID, названием, ссылкой и временем. Видимость хранится на ребре проект → устройство типа contains. Удаление исходной строки обусловлено совпадением данных и связи. Оставшиеся строки device прерывают транзакцию. Совместимое представление project_resources и триггер поддерживают быстрое добавление, правку отдельной записи, скрытие и возврат связи. Общее имя меняется через change_device.
+
+device_page выдаёт до 41 строки под RLS. change_device блокирует пространство, проверяет права, ревизию и повтор по уникальной паре workspace_id и correlation_id для источника devices. Запись изменения и события атомарна. Правка данных и архив обновляют версии связанных проектов, отдельная связь меняет версию своего проекта. project_page учитывает события devices с project_id. В domain_interactions добавлены устройства, visible_objects соблюдает видимость связей. foundation_snapshot выдаёт последнюю видимую регистрацию.
+
 ## Обновление локальной PGlite
 
 При запуске лаборатории `migrateLab` сверяет упорядоченные имена и SHA-256 в закрытой схеме nexus_lab.migrations. Ранее созданные базы без журнала с public.profiles принимаются как первая версия. Перед изменением существующей дисковой БД создаются gzip-архив каталога PGlite и отдельная сумма SHA-256. Все недостающие миграции и журнал применяются одной транзакцией. Каждый файл миграции должен иметь одну внешнюю пару BEGIN и COMMIT. Не менять применённые файлы и порядок версий.
@@ -114,7 +122,7 @@ graph_state хранит координаты, ревизию исходного
 | Этап | Таблицы и связи | Особые проверки |
 | --- | --- | --- |
 | II | Карточки contacts и documents в 006, interactions → entities в 007, graph_state и видимые проекции в 008 | Не сохранять межпространственные ссылки |
-| III–IV | devices → projects, device_capabilities, device_configs, telemetry, device_commands, firmware_versions, display_profiles | Отдельный стабильный device_id для MQTT. Уникальны пара устройство + message_id и command_id. Индекс (device, measured_at DESC), received_at для свежести. Конфигурации версионировать |
+| III–IV | devices и связи contains, device_capabilities, device_configs в 009. Далее telemetry, device_commands, firmware_versions, display_profiles | Стабильный UUID устройства используется как deviceId для MQTT. Уникальны пара устройство + message_id и command_id. Индекс (device, measured_at DESC), received_at для свежести. Конфигурации версионировать |
 | V | accounts, transactions, budgets, subscriptions, experiments → experiment_results, ideas, decisions, история контактов и документы → файлы с версиями | Сумма numeric(20,4), KGS по умолчанию, валюты раздельно. Связанные стороны внутреннего перевода исключить из доходов и расходов. Изменения бюджета атомарны |
 | VI | integrations, repositories → deployments, snippets, webhooks, service_monitors → monitor_checks | Уникальный delivery_id в пределах интеграции. Ссылки на защищённые настройки, без содержимого секретов |
 | VII | protocols → protocol_runs, внешняя доставка notifications, очередь доставки, audit_logs | Уникальность запуска по триггеру и ключу действия. Аудит действий отделён от пользовательской ленты |

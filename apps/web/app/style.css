@@ -4,6 +4,7 @@
 @import './work.css';
 @import './arsenal.css';
 @import './directory.css';
+@import './devices.css';
 @import './discovery.css';
 :root {
   color-scheme: dark;

@@ -16,6 +16,7 @@ export async function api<T>(
     | Login
     | import('@nexus/core/projects').WorkWrite
     | import('@nexus/core/arsenal').InventoryWrite
+    | import('@nexus/core/devices').DeviceWrite
     | import('@nexus/core/directory').CardWrite
     | import('@nexus/core/graph').GraphWrite,
 ): Promise<T> {

@@ -33,6 +33,7 @@ try {
     'components',
     'contacts',
     'documents',
+    'devices',
     'interactions',
     'graph',
     'timeline',

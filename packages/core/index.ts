@@ -89,6 +89,7 @@ export type Operation =
   | InboxFilter
   | import('@nexus/core/projects').ProjectOperation
   | import('@nexus/core/arsenal').InventoryOperation
+  | import('@nexus/core/devices').DeviceOperation
   | import('@nexus/core/directory').CardOperation
   | import('@nexus/core/interactions').ActivityOperation
   | import('@nexus/core/graph').ExploreOperation
@@ -99,6 +100,7 @@ export const snapshotSchema = z.object({
   channels: channelsSchema,
   unread: z.int().nonnegative(),
   openTasks: z.int().nonnegative(),
+  latestDevice: z.object({ id: z.uuid(), name: z.string() }).nullable().optional(),
   recent: z.array(notificationSchema),
   workspace: z.string(),
   settings: settingsSchema,
@@ -174,6 +176,14 @@ export const modules = [
     description: 'Оборудование, партии и выдачи',
     routes: ['/arsenal'],
     commands: [{ label: 'Добавить компонент', href: '/arsenal?new=1' }],
+  },
+  {
+    ...ownerModule,
+    id: 'engineering',
+    name: 'Устройства',
+    description: 'Engineering Lab',
+    routes: ['/engineering'],
+    commands: [{ label: 'Новое устройство', href: '/engineering?new=1' }],
   },
   {
     ...ownerModule,
@@ -269,6 +279,14 @@ export const eventNames: Record<string, string> = {
   'contact.archived': 'Контакт в архиве',
   'contact.restored': 'Контакт восстановлен',
   'contact.erased': 'Данные контакта удалены',
+  'device.created': 'Устройство зарегистрировано',
+  'device.updated': 'Сведения об устройстве изменены',
+  'device.linked': 'Устройство связано с проектом',
+  'device.unlinked': 'Связь с устройством скрыта',
+  'device.archived': 'Устройство в архиве, права отозваны',
+  'device.restored': 'Устройство восстановлено',
+  'device.permissions': 'Возможности и права изменены',
+  'device.configured': 'Сохранена версия конфигурации',
   'document.created': 'Документ создан',
   'document.updated': 'Документ изменён',
   'document.linked': 'Документ связан с проектом',

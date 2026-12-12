@@ -2,12 +2,14 @@ import { z } from 'zod'
 import { eventNames } from '@nexus/core'
 
 export const sources = {
+  devices: 'Устройства',
   graph: 'Граф',
   projects: 'Проекты и задачи',
   inventory: 'Arsenal',
   directory: 'Контакты и документы',
 }
 export const kinds = {
+  device: 'Устройство',
   project: 'Проект',
   component: 'Компонент',
   task: 'Задача',
@@ -20,11 +22,12 @@ export const relations: Record<string, string> = {
   belongs_to: 'Относится к проекту',
   related_to: 'Связан с контактом',
   documented_by: 'Описан документом',
+  contains: 'Содержит устройство',
   uses: 'Использует',
   assigned_to: 'Назначен проекту',
 }
 const uuid = z.uuid()
-const source = z.enum(['projects', 'inventory', 'directory', 'graph'])
+const source = z.enum(['projects', 'inventory', 'directory', 'graph', 'devices'])
 export const interactionFilter = z
   .strictObject({
     id: uuid.optional(),
@@ -59,7 +62,7 @@ export function activityFilters(op: ActivityOperation) {
 
 export const entitySchema = z.strictObject({
   id: uuid,
-  kind: z.enum(['project', 'component', 'task', 'contact', 'document']),
+  kind: z.enum(['project', 'component', 'task', 'contact', 'document', 'device']),
   title: z.string(),
   archived: z.boolean(),
   project_id: uuid.nullable(),
@@ -87,6 +90,8 @@ export type Relationship = z.infer<typeof relationshipSchema>
 export type ActivityPage<T> = { items: T[]; next: string | null }
 export function objectUrl(item: Entity) {
   switch (item.kind) {
+    case 'device':
+      return '/engineering?id=' + item.id
     case 'task':
       return '/projects?id=' + item.project_id + '&tab=tasks#task-' + item.id
     case 'project':

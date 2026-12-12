@@ -54,6 +54,7 @@ export function useRecords<T, C, R>(
         [
           'GRAPH_CONFLICT',
           'CARD_CONFLICT',
+          'DEVICE_CONFLICT',
           'ALREADY_LINKED',
           'PROJECT_CONFLICT',
           'STOCK_CONFLICT',

@@ -17,6 +17,7 @@ import {
   ArrowUpRight,
   Boxes,
   Check,
+  Cpu,
   ContactRound,
   FileText,
   FolderKanban,
@@ -40,6 +41,7 @@ const paint = {
   project: '#00d9ff',
   component: '#ffb858',
   document: '#86aaff',
+  device: '#ff91ba',
   contact: '#b69cff',
   task: '#35dfaf',
 }
@@ -48,6 +50,7 @@ const icons = {
   component: Boxes,
   document: FileText,
   contact: ContactRound,
+  device: Cpu,
   task: ListTodo,
 }
 type ItemNode = Node<{ item: GraphNode; degree: number; active: boolean; vertical: boolean }, 'item'>

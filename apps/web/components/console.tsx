@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowRight,
   CircleAlert,
+  Cpu,
   Database,
   LayoutDashboard,
   Waypoints,
@@ -29,6 +30,9 @@ const Work = dynamic(() => import('./work'), { loading: () => <p role="status">�
 const Interactions = dynamic(() => import('./interactions'), {
   loading: () => <p role="status">Загрузка истории…</p>,
 })
+const Devices = dynamic(() => import('./devices'), {
+  loading: () => <p role="status">Загрузка устройств…</p>,
+})
 const Directory = dynamic(() => import('./directory'), {
   loading: () => <p role="status">Загрузка карточек…</p>,
 })
@@ -46,6 +50,7 @@ const icons = {
   projects: FolderKanban,
   tasks: ListTodo,
   arsenal: Boxes,
+  engineering: Cpu,
   contacts: ContactRound,
   vault: Files,
   catalog: Database,
@@ -115,7 +120,16 @@ function SignIn({ reload }: { reload: () => void }) {
 
 function Navigation({ section }: { section: string }) {
   const more = useRef<HTMLDialogElement>(null)
-  const secondary = ['contacts', 'vault', 'graph', 'timeline', 'interactions', 'events', 'settings']
+  const secondary = [
+    'engineering',
+    'contacts',
+    'vault',
+    'graph',
+    'timeline',
+    'interactions',
+    'events',
+    'settings',
+  ]
   const extra = sections.filter((m) => secondary.includes(m.id))
   return (
     <>
@@ -407,6 +421,7 @@ export default function Console({ section }: { section: string }) {
           {(section === 'projects' || section === 'tasks') && (
             <Work section={section} data={data} reload={reload} offline={offline} />
           )}
+          {section === 'engineering' && <Devices data={data} reload={reload} offline={offline} />}
           {section === 'arsenal' && <Arsenal data={data} reload={reload} offline={offline} />}
           {(section === 'contacts' || section === 'vault') && (
             <Directory

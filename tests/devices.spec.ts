@@ -1,0 +1,148 @@
+import { test, expect } from '@playwright/test'
+import type { Dashboard } from '@nexus/core'
+
+test('Devices API validates origin, typed input, permissions, retry and conflict', async ({
+  request,
+  baseURL,
+}) => {
+  const endpoint = '/api/v1/devices'
+  const post = (data: unknown, origin = baseURL!) => request.post(endpoint, { data, headers: { origin } })
+  const fields = { name: 'Тест API', controller: '', firmware: '', url: null }
+  const create = { action: 'create', project_id: null, fields, request_id: crypto.randomUUID() }
+  expect((await post(create, 'https://example.org')).status()).toBe(403)
+  expect((await post({ ...create, fields: { ...fields, rssi: -50 } })).status()).toBe(400)
+  expect((await post({ ...create, fields: { ...fields, url: 'http://example.org' } })).status()).toBe(400)
+  const response = await post(create)
+  expect(response.status()).toBe(200)
+  const { id, revision } = await response.json()
+  expect((await (await post(create)).json()).replayed).toBe(true)
+  expect((await post({ ...create, fields: { ...fields, name: 'Повтор' } })).status()).toBe(409)
+  expect((await request.get(endpoint + '?id=' + id + '&after=' + id)).status()).toBe(400)
+  expect((await request.get(endpoint + '?id=' + id + '&id=' + id)).status()).toBe(400)
+  expect((await request.get(endpoint + '?id=' + crypto.randomUUID())).status()).toBe(404)
+  const policy = {
+    id,
+    revision,
+    request_id: crypto.randomUUID(),
+    action: 'policy',
+    capabilities: ['status'],
+    allowed: ['status'],
+    confirm: false,
+  }
+  expect((await post(policy)).status()).toBe(400)
+  expect((await post({ ...policy, confirm: true, allowed: ['command'] })).status()).toBe(400)
+  expect((await post({ ...policy, confirm: true })).status()).toBe(200)
+  expect((await post({ ...policy, request_id: crypto.randomUUID() })).status()).toBe(409)
+  const result = await request.get(endpoint + '?id=' + id)
+  expect(result.headers()['cache-control']).toContain('no-store')
+  expect((await result.json()).items[0]).toMatchObject({
+    id,
+    connection: 'unknown',
+    rssi: null,
+    allowed: ['status'],
+    config_version: null,
+  })
+})
+
+test('Engineering Lab registers a device, configures versions, survives reload and revokes access', async ({
+  page,
+  context,
+  request,
+}, info) => {
+  test.setTimeout(115000)
+  const data: Dashboard = await (await request.get('/api/v1/dashboard')).json()
+  const project = data.projects[0]
+  const name = 'Стенд климата'
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  const fits = async () => {
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+      .toBeLessThanOrEqual(0)
+    await expect
+      .poll(() =>
+        page
+          .locator('nav a,nav button,dialog[open]')
+          .evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+      )
+      .toBeTruthy()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/dashboard')
+  await button('Ещё').click()
+  let fail = true
+  await page.route('**/api/v1/devices**', (r) =>
+    fail
+      ? r.fulfill({ status: 503, json: { error: { code: 'NETWORK', message: 'Повторите запрос' } } })
+      : r.continue(),
+  )
+  await dialog.getByRole('link', { name: 'Устройства' }).click()
+  await expect(page.locator('.devices [role=alert]')).toContainText('Повторите запрос')
+  fail = false
+  await page.locator('.devices').getByRole('button', { name: 'Повторить' }).click()
+  await button('Новое устройство').click()
+  await dialog.getByLabel('Название устройства').fill(name)
+  await dialog.getByLabel('Модель контроллера').fill('ESP32-S3')
+  await dialog.getByLabel('Версия прошивки').fill('0.1.0')
+  await dialog.getByLabel('Проект').selectOption(project.id)
+  await fits()
+  await button('Сохранить').click()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.locator('.deviceStatus')).toContainText('Нет данных')
+  await expect(button('Новая версия')).toHaveCount(0)
+  await button('Настроить права').click()
+  await page.setViewportSize({ width: 320, height: 780 })
+  await fits()
+  const grant = dialog.getByLabel('Разрешить · Телеметрия')
+  await expect(grant).toBeDisabled()
+  for (const cap of ['Телеметрия', 'Конфигурация', 'Состояние связи'])
+    await dialog.getByLabel('Есть · ' + cap).check()
+  await grant.check()
+  page.once('dialog', (d) => d.dismiss())
+  await button('Сохранить').click()
+  await expect(dialog).toBeVisible()
+  page.once('dialog', (d) => d.accept())
+  await button('Сохранить').click()
+  await expect(page.getByText('Разрешено', { exact: true })).toBeVisible()
+  await button('Новая версия').click()
+  await dialog.getByLabel('Интервал телеметрии, с').fill('15')
+  await button('Сохранить версию').click()
+  await expect(page.getByText('Версия 1', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Телеметрия каждые 15 с')).toBeVisible()
+  await context.setOffline(true)
+  await expect(button('Настроить права')).toBeDisabled()
+  await context.setOffline(false)
+  await expect(button('Настроить права')).toBeEnabled()
+  await button('Новая версия').click()
+  await dialog.getByLabel('Интервал проверки связи, с').fill('60')
+  await button('Сохранить версию').click()
+  await expect(page.getByText('Версия 2', { exact: true })).toBeVisible()
+  for (const width of [320, 390, 916, 1440]) {
+    await page.setViewportSize({ width, height: 960 })
+    await fits()
+    if (width === 390 || width === 1440) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({
+        path: info.outputPath(width === 390 ? 'devices-mobile.png' : 'devices.png'),
+        animations: 'disabled',
+        fullPage: width === 1440,
+      })
+    }
+  }
+  await page.goto('/dashboard')
+  await page.locator('.latestDevice').filter({ hasText: name }).click()
+  await page.locator('.directoryProjects a').filter({ hasText: project.name }).click()
+  await page.getByRole('link', { name, exact: true }).click()
+  await expect(button('Скрыть связь')).toBeVisible()
+  page.once('dialog', (d) => d.accept())
+  await button('В архив').click()
+  await expect(button('Восстановить')).toBeVisible()
+  await button('Восстановить').click()
+  await expect(button('Настроить права')).toBeVisible()
+  await expect(page.getByText('Разрешено', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Версия 2', { exact: true })).toBeVisible()
+  await page.locator('.devices').getByRole('link', { name: 'Реестр устройств' }).click()
+  await page.getByLabel('Поиск устройств').fill('esp32')
+  await expect(page.locator('.directoryRow')).toHaveCount(1)
+})

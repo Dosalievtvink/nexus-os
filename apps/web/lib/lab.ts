@@ -140,6 +140,18 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
       )
       return rows[0].result
     }
+    if ('devices' in edit) {
+      const { rows } =
+        edit.devices === 'read'
+          ? await tx.query<{ result: unknown }>('select public.device_page($1,$2) as result', [
+              edit.query.id ?? null,
+              edit.query.after ?? null,
+            ])
+          : await tx.query<{ result: unknown }>('select public.change_device($1::jsonb) as result', [
+              JSON.stringify(edit.command),
+            ])
+      return rows[0].result
+    }
     if ('directory' in edit) {
       const { rows } =
         edit.directory === 'read'

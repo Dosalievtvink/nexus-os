@@ -77,6 +77,21 @@ function Connections({ data, status }: { data: Dashboard; status: Status }) {
           {status === 'online' ? 'Подключено' : statuses[status]}
         </small>
       </div>
+      <Link className="service" href="/engineering">
+        <span>Реестр устройств</span>
+        <small>
+          Открыть <ArrowUpRight size={14} />
+        </small>
+      </Link>
+      {data.latestDevice && (
+        <Link className="service latestDevice" href={'/engineering?id=' + data.latestDevice.id}>
+          <span>
+            <small>Последняя регистрация</small>
+            {data.latestDevice.name}
+          </span>
+          <Cpu size={17} />
+        </Link>
+      )}
       {['IoT Gateway', 'E.D.I.T.H.'].map((s) => (
         <div key={s} className="service">
           <span>{s}</span>

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { useState } from 'react'
-import { cardPath, cardSection } from '@nexus/core/directory'
+import { cardSection } from '@nexus/core/directory'
 import {
   Archive,
   ArrowLeft,
@@ -51,7 +51,8 @@ function Materials({
   kind: Resource['kind']
 }) {
   const [hidden, setHidden] = useState(false)
-  const library = kind === 'contact' || kind === 'document' ? kind : null
+  const library =
+    kind === 'device' ? '/engineering' : kind === 'contact' || kind === 'document' ? cardSection(kind) : null
   const resources = p.resources.filter((r) => r.kind === kind)
   const list = resources.filter((r) => r.hidden === hidden)
   return (
@@ -74,9 +75,13 @@ function Materials({
           <p className="muted">
             Карточка может использоваться в нескольких проектах. «Скрыть» убирает её только из этого списка.
           </p>
-          <Link className="action" href={cardSection(library) + (p.archived_at ? '' : '?project=' + p.id)}>
+          <Link className="action" href={library + (p.archived_at ? '' : '?project=' + p.id)}>
             <Link2 size={15} />
-            {p.archived_at ? 'Открыть справочник' : 'Выбрать существующую карточку'}
+            {kind === 'device'
+              ? 'Открыть реестр устройств'
+              : p.archived_at
+                ? 'Открыть справочник'
+                : 'Выбрать существующую карточку'}
           </Link>
         </div>
       ) : (
@@ -92,7 +97,7 @@ function Materials({
       {list.map((r) => (
         <div className="material" key={r.id}>
           {library ? (
-            <Link href={cardPath(library, r.id) + '&project=' + p.id}>
+            <Link href={library + '?id=' + r.id + '&project=' + p.id}>
               {r.title} <ArrowUpRight size={14} />
             </Link>
           ) : r.url ? (
@@ -105,7 +110,7 @@ function Materials({
           {!p.archived_at && (
             <div className="buttons">
               {!hidden && library && (
-                <Link className="action" href={cardPath(library, r.id) + '&edit=1&project=' + p.id}>
+                <Link className="action" href={library + '?id=' + r.id + '&edit=1&project=' + p.id}>
                   Изменить
                 </Link>
               )}
