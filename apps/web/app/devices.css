@@ -129,3 +129,48 @@
     height: 42px;
   }
 }
+.scadaPlots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 18px;
+}
+.scadaPlots > div {
+  min-width: 0;
+}
+.scadaPlots svg {
+  display: block;
+}
+.devices .scada .workToolbar,
+.devices .scada .row,
+.scada .buttons,
+.devices .row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.scada .workToolbar label {
+  flex: 1 1 136px;
+  min-width: 0;
+}
+.devices .studio label,
+.devices .scada label {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+}
+.devices .studio label:has(input[type='checkbox']) {
+  display: flex;
+}
+.devices .studio input:not([type='checkbox']),
+.devices .studio select,
+.devices .scada input {
+  width: 100%;
+  min-width: 0;
+}
+.devices .oled {
+  background: #020506;
+  width: 100%;
+  max-width: 384px;
+  align-self: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}

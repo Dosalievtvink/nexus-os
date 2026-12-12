@@ -11,7 +11,7 @@ export default defineConfig({
   use: {
     baseURL,
     channel: process.env.NEXUS_TEST_BROWSER || (process.platform === 'win32' ? 'msedge' : undefined),
-    screenshot: 'only-on-failure',
+    screenshot: process.env.NEXUS_SCREENSHOTS === '0' ? 'off' : 'only-on-failure',
   },
   webServer: {
     command: 'node scripts/local.mjs --e2e',

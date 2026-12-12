@@ -49,6 +49,9 @@ test('Devices API validates origin, typed input, permissions, retry and conflict
     allowed: ['status'],
     config_version: null,
   })
+  expect((await request.get('/api/v1/scada?id=' + id + '&hours=12')).status()).toBe(400)
+  const history = await request.get('/api/v1/scada?id=' + id + '&hours=24')
+  expect(await history.json()).toMatchObject({ count: 0, points: [], latest: [] })
   const both = ['ack', 'command']
   expect(
     (
@@ -62,6 +65,15 @@ test('Devices API validates origin, typed input, permissions, retry and conflict
       })
     ).status(),
   ).toBe(200)
+  expect(
+    (
+      await enqueue({
+        ...ping,
+        type: 'display.apply',
+        screen: { mode: 'clock', text: '', timezone: 'UTC', interval: 5, brightness: 20, animation: false },
+      })
+    ).status(),
+  ).toBe(403)
   const queued = await enqueue(ping)
   expect(queued.status()).toBe(202)
   const { commandId } = await queued.json()
@@ -148,6 +160,14 @@ test('Engineering Lab registers a device, configures versions, survives reload a
   page.once('dialog', (d) => d.accept())
   await button('Сохранить').click()
   await expect(page.getByText('Разрешено', { exact: true })).toHaveCount(3)
+  await page.getByLabel('Мин. RSSI, dBm').fill('-85')
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/devices') && r.request().method() === 'POST',
+  )
+  await button('Сохранить пороги').click()
+  expect((await saved).ok()).toBeTruthy()
+  await page.reload()
+  await expect(page.getByLabel('Мин. RSSI, dBm')).toHaveValue('-85')
   await button('Новая версия').click()
   await dialog.getByLabel('Интервал телеметрии, с').fill('15')
   await button('Сохранить версию').click()
@@ -166,7 +186,7 @@ test('Engineering Lab registers a device, configures versions, survives reload a
   for (const width of [320, 390, 916, 1440]) {
     await page.setViewportSize({ width, height: 960 })
     await fits()
-    if (width === 390 || width === 1440) {
+    if (process.env.NEXUS_SCREENSHOTS === '1' && (width === 390 || width === 1440)) {
       await page.evaluate(() => window.scrollTo(0, 0))
       await page.screenshot({
         path: info.outputPath(width === 390 ? 'devices-mobile.png' : 'devices.png'),
@@ -193,4 +213,9 @@ test('Engineering Lab registers a device, configures versions, survives reload a
   await page.locator('.devices').getByRole('link', { name: 'Реестр устройств' }).click()
   await page.getByLabel('Поиск устройств').fill('esp32')
   await expect(page.locator('.directoryRow')).toHaveCount(1)
+  await page.locator('.devices').getByRole('link', { name: 'Display Studio' }).click()
+  await page.getByLabel('Источник и режим').selectOption('message')
+  await page.getByLabel('Сообщение · до 40 символов').fill('Дисплей')
+  await expect(page.locator('.oled')).toContainText('Дисплей')
+  await expect(button('Применить на устройстве')).toHaveCount(0)
 })

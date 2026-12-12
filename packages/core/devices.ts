@@ -38,6 +38,10 @@ export const configFields = z.strictObject({
   report_seconds: z.int().min(1).max(86400).nullable(),
   timezone: z.enum(timezones),
 })
+export const thresholdFields = {
+  rssi_min: z.int().min(-127).max(0).nullable(),
+  heap_min: z.int().min(0).max(4294967295).nullable(),
+}
 export const deviceWrite = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('create'),
@@ -64,6 +68,7 @@ export const deviceWrite = z.discriminatedUnion('action', [
       confirm: z.boolean(),
     })
     .refine((c) => c.allowed.every((v) => c.capabilities.includes(v))),
+  z.strictObject({ ...scope, action: z.literal('limits'), ...thresholdFields }),
   z.strictObject({ ...scope, action: z.literal('configure'), fields: configFields }),
 ])
 export const deviceFilter = z
@@ -72,9 +77,56 @@ export const deviceFilter = z
 export const deviceReceipt = z.strictObject({ id, revision, replayed: z.boolean() })
 const timestamp = z.iso.datetime({ offset: true })
 export const pingRequest = z.strictObject({ type: z.literal('device.ping'), deviceId: id, request_id })
+export const screenFields = z
+  .strictObject({
+    mode: z.enum(['clock', 'system', 'telemetry', 'message', 'cycle', 'sleep']),
+    brightness: z.int().min(1).max(100),
+    interval: z.int().min(1).max(60),
+    animation: z.boolean(),
+    text: z
+      .string()
+      .max(40)
+      .regex(/^[ -~А-Яа-яЁё]*$/),
+    timezone: z.enum(timezones),
+  })
+  .refine((s) => (s.mode === 'message' ? !!s.text.trim() : s.text === ''))
+export type Screen = z.infer<typeof screenFields>
+export const commandRequest = z.discriminatedUnion('type', [
+  pingRequest,
+  z.strictObject({
+    type: z.literal('display.apply'),
+    deviceId: id,
+    request_id,
+    screen: screenFields,
+  }),
+])
+export type CommandRequest = z.infer<typeof commandRequest>
+export const scadaFilter = z.strictObject({ id, hours: z.enum(['1', '24', '168']) })
+const metrics = {
+  lo: z.number(),
+  avg: z.number(),
+  hi: z.number(),
+  low: z.number(),
+  mean: z.number(),
+  high: z.number(),
+}
+export const scadaSchema = z.strictObject({
+  count: z.int().nonnegative(),
+  lo: z.number().nullable(),
+  avg: z.number().nullable(),
+  hi: z.number().nullable(),
+  low: z.number().nullable(),
+  mean: z.number().nullable(),
+  high: z.number().nullable(),
+  points: z.array(z.strictObject({ bucket: timestamp, n: z.int().positive(), ...metrics })).max(122),
+  latest: z.array(z.strictObject({ measured_at: timestamp, rssi: z.int(), free_heap: z.int() })).max(20),
+})
+export type ScadaPage = z.infer<typeof scadaSchema>
 export const commandFilter = z.strictObject({ id })
 export const commandSchema = z.strictObject({
   commandId: id,
+  type: z.enum(['device.ping', 'display.apply']).default('device.ping'),
+  revision: revision.nullable().default(null),
   deviceId: id,
   createdAt: timestamp,
   expiresAt: timestamp,
@@ -107,6 +159,10 @@ export const deviceSchema = z.strictObject({
   measured_at: timestamp.nullable(),
   reported_firmware: z.string().nullable(),
   heartbeat_seconds: z.int().positive().nullable(),
+  ...thresholdFields,
+  alarm: z.boolean(),
+  last_heap: z.int().nullable(),
+  screens: z.array(commandSchema.extend({ screen: screenFields })).default([]),
   last_command: commandSchema.nullable(),
   last_seen_at: timestamp.nullable(),
   rssi: z.int().nullable(),
@@ -138,6 +194,7 @@ export type DeviceCommand = NoKey<DeviceWrite>
 export type DeviceReceipt = z.infer<typeof deviceReceipt>
 export type DeviceOperation =
   | { commands: 'read'; id: string }
-  | { commands: 'ping'; command: PingRequest }
+  | { commands: 'ping'; command: CommandRequest }
+  | { scada: z.infer<typeof scadaFilter> }
   | { devices: 'read'; query: z.infer<typeof deviceFilter> }
   | { devices: 'write'; command: DeviceWrite }

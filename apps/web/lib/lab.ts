@@ -140,13 +140,21 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
       )
       return rows[0].result
     }
+    if ('scada' in edit) {
+      const { rows } = await tx.query<{ result: unknown }>('select public.scada_page($1,$2) as result', [
+        edit.scada.id,
+        Number(edit.scada.hours),
+      ])
+      return rows[0].result
+    }
     if ('commands' in edit) {
       const { rows } =
         edit.commands === 'read'
           ? await tx.query<{ result: unknown }>('select public.command_page($1) as result', [edit.id])
-          : await tx.query<{ result: unknown }>('select public.enqueue_ping($1,$2) as result', [
+          : await tx.query<{ result: unknown }>('select public.enqueue_command($1,$2,$3::jsonb) as result', [
               edit.command.deviceId,
               edit.command.request_id,
+              edit.command.type === 'display.apply' ? JSON.stringify(edit.command.screen) : null,
             ])
       return rows[0].result
     }
@@ -157,9 +165,12 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
               edit.query.id ?? null,
               edit.query.after ?? null,
             ])
-          : await tx.query<{ result: unknown }>('select public.change_device($1::jsonb) as result', [
-              JSON.stringify(edit.command),
-            ])
+          : await tx.query<{ result: unknown }>(
+              edit.command.action === 'limits'
+                ? 'select public.set_thresholds($1::jsonb) as result'
+                : 'select public.change_device($1::jsonb) as result',
+              [JSON.stringify(edit.command)],
+            )
       return rows[0].result
     }
     if ('directory' in edit) {

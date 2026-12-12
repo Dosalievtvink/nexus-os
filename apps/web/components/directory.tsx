@@ -262,6 +262,96 @@ function Relations({
   )
 }
 
+function Files({ id, fetchedAt }: { id: string; fetchedAt: string }) {
+  type Entry = { key: string; created: string; name: string; size: number }
+  const [items, setItems] = useState<Entry[]>([])
+  const [busy, lock] = useState(false)
+  const [error, fail] = useState('')
+  const [version, bump] = useState(0)
+  const path = 'files?document=' + id
+  useEffect(() => {
+    let active = true
+    api<Entry[]>(path)
+      .then((v) => {
+        if (active) {
+          setItems(v)
+          fail('')
+        }
+      })
+      .catch((e) => {
+        if (active) {
+          setItems([])
+          fail(e.message)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [version, path, fetchedAt])
+  async function upload(file: File) {
+    if (!file.size || file.size > 5242880) {
+      fail('Допустимый размер от 1 байта до 5 МБ.')
+      return
+    }
+    lock(true)
+    fail('')
+    try {
+      const r = await fetch('/api/v1/' + path, {
+        method: 'POST',
+        body: file,
+        headers: { 'X-Filename': encodeURIComponent(file.name) },
+        signal: AbortSignal.timeout(30000),
+      })
+      if (!r.ok)
+        throw new Error(r.status === 400 ? 'Проверьте формат и имя файла.' : (await r.json()).error.message)
+      bump((v) => v + 1)
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Загрузка прервана')
+    } finally {
+      lock(false)
+    }
+  }
+  return (
+    <section className="card stack">
+      <h2>Файлы и версии</h2>
+      <small>Приватное хранилище · PDF, PNG, JPG, MD и TXT до 5 МБ · до 100 последних версий</small>
+      <input
+        aria-label="Загрузить файл"
+        style={{ width: '100%' }}
+        type="file"
+        disabled={busy}
+        accept=".pdf,.jpg,.png,.txt,.md"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void upload(file)
+        }}
+      />
+      {busy && <span role="status">Загрузка…</span>}
+      {error && (
+        <span role="alert" className="error">
+          {error}
+        </span>
+      )}
+      {items.map((x) => (
+        <div className="historyEntry" key={x.key}>
+          <a
+            className="action"
+            style={{ overflowWrap: 'anywhere' }}
+            href={'/api/v1/' + path + '&file=' + x.key}
+            download={x.name}
+          >
+            {x.name}
+          </a>
+          <small>
+            {new Date(x.created).toLocaleString('ru-RU')} · {Math.ceil(x.size / 1024)} КБ
+          </small>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function Details({ card: c, data }: { card: Card; data: Dashboard }) {
   const contact = c.kind === 'contact'
   const fields = contact
@@ -302,6 +392,7 @@ function Details({ card: c, data }: { card: Card; data: Dashboard }) {
         )}
         {c.notes && <p className="cardNotes">{c.notes}</p>}
       </section>
+      {!contact && !data.local && !c.archived_at && <Files key={c.id} id={c.id} fetchedAt={data.fetchedAt} />}
       <section className="card">
         <div className="row">
           <h2>История</h2>
@@ -424,7 +515,9 @@ function DirectoryPage({ id, kind, data, reload, offline }: Props & { id: string
               <p className="muted">
                 {contact
                   ? 'Люди и организации в ваших проектах'
-                  : 'Документы и ссылки. Файлы остаются в исходном хранилище.'}
+                  : data.local
+                    ? 'Документы и ссылки. Файлы остаются в исходном хранилище.'
+                    : 'Документы и ссылки. Откройте карточку для загрузки файлов.'}
               </p>
             </div>
             <button className="primary" disabled={disabled} onClick={() => edit({ mode: 'create' })}>

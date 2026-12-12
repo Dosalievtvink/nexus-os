@@ -52,6 +52,7 @@ export function exploreArgs(op: ExploreOperation) {
   }
 }
 export const graphNode = entitySchema.extend({
+  kind: entitySchema.shape.kind.exclude(['workspace']),
   revision: z.int().nonnegative(),
   x: coordinate.nullable(),
   y: coordinate.nullable(),

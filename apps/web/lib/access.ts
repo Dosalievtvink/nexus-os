@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { commandSchema, deviceSchema, deviceReceipt } from '@nexus/core/devices'
+import { scadaSchema, commandSchema, deviceSchema, deviceReceipt } from '@nexus/core/devices'
 import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
@@ -80,11 +80,33 @@ function client(jwt?: string) {
     },
   })
 }
-async function remote(token: string, edit?: Operation) {
+async function ownerClient(token: string) {
   const db = client(token)
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  return db
+}
+
+export async function documentBucket(request: NextRequest, id: string) {
+  if (isLab(request)) throw new ApiError('CONFIG')
+  configuration()
+  const jwt = request.cookies.get(cookieName)?.value
+  if (!jwt) throw new ApiError('AUTH')
+  const db = await ownerClient(jwt)
+  const { data, error } = await db
+    .from('visible_objects')
+    .select('workspace_id')
+    .eq('id', id)
+    .eq('kind', 'document')
+    .maybeSingle()
+  if (error) throw new ApiError('UNAVAILABLE')
+  if (!data) throw new ApiError('MISSING')
+  return { bucket: db.storage.from('nexus-vault'), prefix: z.uuid().parse(data.workspace_id) + '/' + id }
+}
+
+async function remote(token: string, edit?: Operation) {
+  const db = await ownerClient(token)
   if (edit && 'explore' in edit) {
     const args = exploreArgs(edit)
     const result =
@@ -99,11 +121,17 @@ async function remote(token: string, edit?: Operation) {
     if (result.error) throw new ApiError('UNAVAILABLE')
     return result.data
   }
+  if (edit && 'scada' in edit) {
+    const result = await db.rpc('scada_page', { selected: edit.scada.id, hours: Number(edit.scada.hours) })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && 'commands' in edit) {
     const result =
       edit.commands === 'read'
         ? await db.rpc('command_page', { selected: edit.id })
-        : await db.rpc('enqueue_ping', {
+        : await db.rpc('enqueue_command', {
+            screen: edit.command.type === 'display.apply' ? edit.command.screen : null,
             target: edit.command.deviceId,
             request_key: edit.command.request_id,
           })
@@ -114,7 +142,9 @@ async function remote(token: string, edit?: Operation) {
     const result =
       edit.devices === 'read'
         ? await db.rpc('device_page', { selected: edit.query.id ?? null, after_id: edit.query.after ?? null })
-        : await db.rpc('change_device', { command: edit.command })
+        : await db.rpc(edit.command.action === 'limits' ? 'set_thresholds' : 'change_device', {
+            command: edit.command,
+          })
     if (result.error) throw new ApiError('UNAVAILABLE')
     return result.data
   }
@@ -230,13 +260,13 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     if (edit.stream === 'interactions' && edit.query.id && !items.length) throw new ApiError('MISSING')
     return { items: items.slice(0, 30), next: items.length > 30 ? items[29].id : null }
   }
-  if (edit && 'commands' in edit) {
+  if (edit && ('commands' in edit || 'scada' in edit)) {
     if (!data) throw new ApiError('DENIED')
     const failure = z
       .object({ error: z.enum(['INVALID', 'MISSING', 'DENIED', 'KEY_REUSED', 'LIMIT']) })
       .safeParse(data)
     if (failure.success) throw new ApiError(failure.data.error)
-    return commandSchema.parse(data)
+    return 'scada' in edit ? scadaSchema.parse(data) : commandSchema.parse(data)
   }
   if (edit && 'devices' in edit) {
     if (!data) throw new ApiError('DENIED')

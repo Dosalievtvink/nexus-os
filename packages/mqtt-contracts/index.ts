@@ -29,11 +29,12 @@ const events = z.strictObject({
 const ack = z.strictObject({
   ...incoming,
   commandId: uuid,
+  revision: z.int().positive().optional(),
   status: z.enum(['accepted', 'completed', 'failed', 'rejected']),
 })
 export const inbound = { status, telemetry, events, ack }
 export type Channel = keyof typeof inbound
-// Preview-only display contracts. The worker only dispatches the ping schema below.
+// Separate preview and temporary message contracts.
 const text = (size: number) =>
   z
     .string()
@@ -80,6 +81,29 @@ export const ping = z
     payload: z.strictObject({}),
   })
   .refine(validLifetime)
+export const applyDisplay = z
+  .strictObject({
+    ...fields,
+    commandId: uuid,
+    type: z.literal('display.apply'),
+    expiresAt: utc,
+    payload: z
+      .strictObject({
+        revision: z.int().positive(),
+        brightness: z.int().min(1).max(100),
+        interval: z.int().min(1).max(60),
+        animation: z.boolean(),
+        mode: z.enum(['clock', 'system', 'telemetry', 'message', 'cycle', 'sleep']),
+        text: z
+          .string()
+          .max(40)
+          .regex(/^[ -~А-Яа-яЁё]*$/),
+        timezone: z.enum(['Asia/Bishkek', 'Asia/Almaty', 'Europe/Moscow', 'UTC']),
+      })
+      .refine((s) => (s.mode === 'message' ? !!s.text.trim() : s.text === '')),
+  })
+  .refine(validLifetime)
+export const outbound = z.union([ping, applyDisplay])
 export type Ping = z.infer<typeof ping>
 export type Inbound = { [K in Channel]: { channel: K; body: z.infer<(typeof inbound)[K]> } }[Channel]
 

@@ -36,7 +36,12 @@ before(async () => {
   await provision(db, process.cwd(), other)
   project_id = snapshotSchema.parse(await queryLab(db)).projects[0].id
   const start: Operation = { stream: 'interactions', query: {} }
-  assert.deepEqual(await send(start), [])
+  const initial = interactionSchema.array().parse(await send(start))
+  assert.deepEqual(
+    initial.map((e) => [e.source, e.action, e.origin.kind]),
+    [['core', 'workspace.created', 'workspace']],
+  )
+  assert.deepEqual(await interactions({ source: 'projects' }), [])
   const create: Operation = {
     directory: 'write',
     command: { kind: 'contact', action: 'create', fields, project_id, request_id: correlationId },

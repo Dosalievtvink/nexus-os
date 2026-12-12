@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import type { MqttClient } from 'mqtt'
 import { z } from 'zod'
-import { parseIncoming, topic, ping } from '@nexus/mqtt-contracts'
+import { parseIncoming, topic, outbound } from '@nexus/mqtt-contracts'
 
 export type Query = (sql: string, args?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>
 export const sessionOptions = {
@@ -86,7 +86,7 @@ async function session(client: MqttClient, query: Query, shutdown: AbortSignal, 
       signal.throwIfAborted()
       const job = (await query('select nexus_link.claim() job')).rows[0].job
       if (job) {
-        const cmd = ping.parse(job)
+        const cmd = outbound.parse(job)
         if (
           client.connected &&
           !signal.aborted &&
@@ -94,10 +94,14 @@ async function session(client: MqttClient, query: Query, shutdown: AbortSignal, 
           Date.parse(cmd.expiresAt) > Date.now()
         ) {
           await deadline(
-            client.publishAsync(topic(cmd.deviceId, 'command'), JSON.stringify(cmd), {
-              qos: 1,
-              retain: false,
-            }),
+            client.publishAsync(
+              topic(cmd.deviceId, cmd.type === 'device.ping' ? 'command' : 'display'),
+              JSON.stringify(cmd),
+              {
+                qos: 1,
+                retain: false,
+              },
+            ),
             signal,
           )
           await query('select nexus_link.published($1)', [cmd.commandId])

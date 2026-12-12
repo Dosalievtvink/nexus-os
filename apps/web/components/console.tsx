@@ -283,7 +283,7 @@ export default function Console({ section }: { section: string }) {
     const stale = setTimeout(() => setExpired(true), 90000)
     const poll = setInterval(refresh, 60000)
     const onVisible = () => {
-      if (Date.now() - Date.parse(data.fetchedAt) > 60000) refresh()
+      if (Date.now() - Date.parse(data.fetchedAt) > 5000) refresh()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {

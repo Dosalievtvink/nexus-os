@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import { NextResponse, type NextRequest } from 'next/server'
-import { commandFilter, pingRequest, deviceFilter, deviceWrite } from '@nexus/core/devices'
+import { commandFilter, commandRequest, scadaFilter, deviceFilter, deviceWrite } from '@nexus/core/devices'
 import { cardFilter, cardWrite } from '@nexus/core/directory'
 import { exploreRead, graphWrite } from '@nexus/core/graph'
 import { interactionFilter, relationFilter } from '@nexus/core/interactions'
@@ -18,6 +20,7 @@ import {
   errors,
   readOrWrite,
   checkOrigin,
+  documentBucket,
   cookieName,
   isLab,
   signIn,
@@ -84,12 +87,125 @@ async function body(request: NextRequest, maxSize = 4096) {
   }
 }
 
+const fileId = /^[a-f0-9]{64}_[a-zA-Z0-9_-]{1,180}\.(pdf|png|jpg|txt|md)$/
+const privateHeaders = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+async function vault(request: NextRequest) {
+  const upload = request.method === 'POST'
+  limit(upload ? 'write' : 'read', upload ? 20 : 120)
+  if (upload) checkOrigin(request)
+  const params = request.nextUrl.searchParams
+  const doc = params.get('document') ?? ''
+  const file = params.get('file')
+  if (
+    !z.uuid().safeParse(doc).success ||
+    params.size !== (file === null ? 1 : 2) ||
+    (upload && file !== null) ||
+    (file !== null && !fileId.test(file))
+  )
+    throw new ApiError('INVALID')
+  const { bucket, prefix } = await documentBucket(request, doc)
+  if (upload) {
+    const size = Number(request.headers.get('content-length'))
+    if (!Number.isInteger(size) || size <= 0 || size > 5 * 1024 * 1024 || !request.body)
+      throw new ApiError('INVALID')
+    let name: string
+    try {
+      name = decodeURIComponent(request.headers.get('x-filename') ?? '').normalize('NFC')
+    } catch {
+      throw new ApiError('INVALID')
+    }
+    if (!/^[\p{L}\p{N}_ .()-]+\.(pdf|png|jpg|txt|md)$/iu.test(name) || Buffer.byteLength(name) > 128)
+      throw new ApiError('INVALID')
+    const ext = name.split('.').at(-1)!.toLowerCase()
+    const reader = request.body.getReader()
+    const bytes = Buffer.alloc(size)
+    let n = 0
+    while (true) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      if (n + chunk.value.length > size) {
+        await reader.cancel()
+        throw new ApiError('INVALID')
+      }
+      bytes.set(chunk.value, n)
+      n += chunk.value.length
+    }
+    const magic =
+      ext === 'pdf' ? '255044462d' : ext === 'png' ? '89504e470d0a1a0a' : ext === 'jpg' ? 'ffd8ff' : ''
+    if (
+      n !== size ||
+      !bytes.subarray(0, 8).toString('hex').startsWith(magic) ||
+      ((ext === 'txt' || ext === 'md') &&
+        (bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)))
+    )
+      throw new ApiError('INVALID')
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const key = hash + '_' + Buffer.from(name).toString('base64url') + '.' + ext
+    const contentType =
+      ext === 'png'
+        ? 'image/png'
+        : ext === 'jpg'
+          ? 'image/jpeg'
+          : ext === 'txt' || ext === 'md'
+            ? 'text/plain'
+            : 'application/pdf'
+    const result = await bucket.upload(prefix + '/' + key, bytes, {
+      contentType,
+      upsert: false,
+      cacheControl: '0',
+    })
+    if (
+      result.error &&
+      !['Duplicate', 'KeyAlreadyExists', 'ResourceAlreadyExists'].includes(result.error.name) &&
+      (!('statusCode' in result.error) || String(result.error.statusCode) !== '409')
+    )
+      throw new ApiError('UNAVAILABLE')
+    return reply({ file: key, created: !result.error }, result.error ? 200 : 201)
+  }
+  if (file !== null) {
+    const { data, error } = await bucket.download(prefix + '/' + file)
+    if (error || !data) throw new ApiError('MISSING')
+    if (
+      data.size > 5 * 1024 * 1024 ||
+      createHash('sha256')
+        .update(Buffer.from(await data.arrayBuffer()))
+        .digest('hex') !== file.slice(0, 64)
+    )
+      throw new ApiError('UNAVAILABLE')
+    const name = Buffer.from(file.slice(65, file.lastIndexOf('.')), 'base64url').toString()
+    return new NextResponse(data, {
+      headers: {
+        ...privateHeaders,
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(name),
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      },
+    })
+  }
+  const { data, error } = await bucket.list(prefix, {
+    limit: 100,
+    sortBy: { column: 'created_at', order: 'desc' },
+  })
+  if (error) throw new ApiError('UNAVAILABLE')
+  return reply(
+    data
+      .filter((x) => fileId.test(x.name))
+      .map((x) => ({
+        key: x.name,
+        created: x.created_at,
+        name: Buffer.from(x.name.slice(65, x.name.lastIndexOf('.')), 'base64url').toString(),
+        size: x.metadata?.size,
+      })),
+  )
+}
+
 async function handle(request: NextRequest, context: Context) {
   const { resource } = await context.params
   const action = request.method + ' ' + resource
   const logout = action === 'DELETE session'
   let clearCookie = false
   try {
+    if (action === 'GET files' || action === 'POST files') return await vault(request)
     if (action === 'GET health') return reply({ status: 'ok' })
     if (action === 'GET dashboard') {
       limit('read', 180)
@@ -122,6 +238,13 @@ async function handle(request: NextRequest, context: Context) {
       if (!parsed.success) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, parsed.data))
     }
+    if (action === 'GET scada') {
+      limit('read', 180)
+      const params = request.nextUrl.searchParams
+      const input = scadaFilter.safeParse(Object.fromEntries(params))
+      if (!input.success || params.size !== 2) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { scada: input.data }))
+    }
     if (action === 'GET commands') {
       limit('read', 180)
       const params = request.nextUrl.searchParams
@@ -145,7 +268,7 @@ async function handle(request: NextRequest, context: Context) {
     }
     if (action === 'POST commands') {
       limit('write', 60)
-      const parsed = pingRequest.safeParse(await body(request))
+      const parsed = commandRequest.safeParse(await body(request))
       if (!parsed.success) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, { commands: 'ping', command: parsed.data }), 202)
     }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { Scada } from './scada'
+import Studio from './display-studio'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -332,8 +334,8 @@ function Diagnostic({
         {last && (
           <small role="status">
             <Link href={'/core/interactions?correlationId=' + last.commandId}>
-              {eventNames['device.command.' + last.status]} · попыток {last.attempts}{' '}
-              <ArrowUpRight size={13} />
+              {eventNames[(last.type === 'display.apply' ? 'display.' : 'device.command.') + last.status]} ·
+              попыток {last.attempts} <ArrowUpRight size={13} />
             </Link>
           </small>
         )}
@@ -430,6 +432,14 @@ function Details({
         </div>
         <Diagnostic {...{ d, disabled, refresh }} />
       </section>
+      {d.capabilities.includes('display') && !archived && (
+        <Link className="action" href={'/engineering/display-studio?id=' + d.id}>
+          Display Studio
+        </Link>
+      )}
+      {(d.capabilities.includes('telemetry') || d.measured_at) && (
+        <Scada d={d} disabled={disabled} run={run} />
+      )}
       <div className="directoryGrid">
         <div className="stack">
           <section className="card cardFields">
@@ -569,6 +579,7 @@ export default function Devices(props: Props) {
   return <DevicePageView key={id} id={id} {...props} />
 }
 function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
+  const studio = usePathname() === '/engineering/display-studio'
   const params = useSearchParams()
   const router = useRouter()
   const project = data.projects.find((p) => p.id === params.get('project'))
@@ -598,16 +609,20 @@ function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
   const d = id ? rows?.[0] : undefined
   const disabled = offline || busy || !!readError
   const polling =
-    !!d &&
-    !d.archived_at &&
-    !disabled &&
-    (d.gateway_online ||
-      (!!d.last_command && ['queued', 'published', 'accepted'].includes(d.last_command.status)))
+    !d || d.archived_at || offline || busy
+      ? 0
+      : d.last_command && ['queued', 'published', 'accepted'].includes(d.last_command.status)
+        ? 3000
+        : d.gateway_online
+          ? 15000
+          : d.allowed.length
+            ? 30000
+            : 0
   useEffect(() => {
     if (!polling) return
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
-    }, 5000)
+    }, polling)
     return () => clearInterval(timer)
   }, [polling, refresh])
   const auto = id ? params.get('edit') === '1' : params.get('new') === '1'
@@ -666,13 +681,17 @@ function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
         </div>
       )}
       {!rows && !readError && <p role="status">Загрузка устройств…</p>}
-      {rows && !id && (
+      {studio && rows && <Studio {...{ d, rows, disabled, refresh }} />}
+      {!studio && rows && !id && (
         <>
           <div className="workTitle">
             <div>
               <h1>Устройства</h1>
               <p className="muted">Engineering Lab · Реестр и настройки оборудования</p>
             </div>
+            <Link className="action" href="/engineering/display-studio">
+              Display Studio
+            </Link>
             <button className="primary" disabled={disabled} onClick={() => edit({ mode: 'create' })}>
               <Plus size={16} />
               Новое устройство
@@ -681,7 +700,7 @@ function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
           <Registry {...{ rows, project, disabled, run }} />
         </>
       )}
-      {d && <Details {...{ d, data, project, disabled, run, edit, refresh }} />}
+      {!studio && d && <Details {...{ d, data, project, disabled, run, edit, refresh }} />}
       {editor && rows && (
         <DeviceEditor {...{ editor, data, disabled, execute, close }} projectId={project?.id} />
       )}

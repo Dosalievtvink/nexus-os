@@ -325,6 +325,34 @@ export function Settings({
   save: (p: Preferences) => Promise<void>
   disabled: boolean
 }) {
+  function exportCore() {
+    const { workspace, settings, projects, components, layout, channels, fetchedAt, local } = data
+    const file = new Blob(
+      [
+        JSON.stringify(
+          {
+            format: 'nexus-core-summary-v1',
+            local,
+            fetchedAt,
+            workspace,
+            settings,
+            projects,
+            components,
+            layout,
+            channels,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    )
+    const a = document.createElement('a')
+    a.download = 'nexus-core-' + fetchedAt.slice(0, 10) + '.json'
+    a.href = URL.createObjectURL(file)
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
   const [draft, setDraft] = useState<Preferences>()
   const edit = draft ?? data.settings
   const [error, setError] = useState('')
@@ -426,6 +454,16 @@ export function Settings({
           </div>
         </fieldset>
       </form>
+      <div className="stack">
+        <h2>Backup Center</h2>
+        <small>
+          Сводка CORE на {new Date(data.fetchedAt).toLocaleString('ru-RU')} · настройки, рабочие столы, списки
+          проектов и компонентов. Без вложений, задач и полной истории. Храните файл в защищённом месте.
+        </small>
+        <button className="ghost" type="button" onClick={exportCore}>
+          Скачать сводку JSON
+        </button>
+      </div>
     </section>
   )
 }

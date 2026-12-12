@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { Aedes } from 'aedes'
 import { connect, connectAsync, type MqttClient } from 'mqtt'
 import {
+  applyDisplay,
   displayConfig,
   displayMessage,
   parseIncoming,
@@ -298,8 +299,61 @@ async function until(check: () => Promise<boolean>, why: string) {
   }
   assert.fail(why)
 }
+test('SCADA filters and limits isolate workspaces, preserve alarm edges and suppress repeated samples', async () => {
+  const id = await create(['status', 'telemetry'])
+  const live = status(id)
+  assert.equal(await receive('status', live), 'stored')
+  const change = {
+    devices: 'write',
+    command: { id, action: 'limits', request_id: uuid(), revision: 2, rssi_min: -80, heap_min: 1000 },
+  } as const
+  assert.deepEqual(await queryLab(db, change, owner, 'aal1'), { error: 'DENIED' })
+  assert.equal(deviceReceipt.parse(await queryLab(db, change)).revision, 3)
+  assert.equal(deviceReceipt.parse(await queryLab(db, change)).replayed, true)
+  const send = (n: number, rssi: number) =>
+    receive('telemetry', { ...sample(id, live.sessionId), timestamp: iso(n), rssi })
+  assert.equal(await send(-80000, -45), 'stored')
+  assert.equal(await send(-74000, -90), 'stored')
+  assert.equal(await send(-72000, -94), 'sampled')
+  assert.equal(await send(-40000, -94), 'stored')
+  assert.equal((await registry(id)).alarm, true)
+  assert.equal(await send(-35000, -51), 'stored')
+  assert.equal((await registry(id)).alarm, false)
+  const q = { scada: { id, hours: '1' } } as const
+  const { scadaSchema } = await import('@nexus/core/devices')
+  const page = scadaSchema.parse(await queryLab(db, q))
+  assert.deepEqual([page.count, page.lo, page.avg, page.hi], [4, -94, -70, -45])
+  assert.equal(
+    page.points.reduce((a, p) => a + p.n, 0),
+    4,
+  )
+  assert.deepEqual(await queryLab(db, q, other), { error: 'MISSING' })
+  assert.equal(await queryLab(db, q, owner, 'aal1'), null)
+  const { rows } = await db.query(
+    "select n.id from public.notifications n join public.events e on e.id=n.event_id where e.subject_entity=$1 and n.level='critical'",
+    [id],
+  )
+  assert.equal(rows.length, 1)
+  const project = (
+    await db.query<{ id: string }>(
+      'select p.id from public.projects p join public.workspaces w on p.workspace_id=w.id where w.owner_id=$1 limit 1',
+      [owner],
+    )
+  ).rows[0].id
+  await queryLab(db, {
+    devices: 'write',
+    command: { action: 'link', id, revision: 3, project_id: project, request_id: uuid() },
+  })
+  const events = interactionSchema
+    .array()
+    .parse(await queryLab(db, { stream: 'interactions', query: { entityId: project, source: 'gateway' } }))
+  assert.equal(events.filter((e) => e.action === 'device.threshold.critical' && e.origin.id === id).length, 1)
+  const timeline = await queryLab(db, { explore: 'timeline', query: { projectId: project } })
+  assert.ok(Array.isArray(timeline) && timeline.some((e) => e.action === 'device.threshold.normal'))
+})
+
 test('Local MQTT broker reconnect, fresh heartbeat, delivery retry, real LWT and ACK', async () => {
-  const id = await create(['status', 'telemetry', 'command', 'ack'])
+  const id = await create(['status', 'telemetry', 'command', 'ack', 'display'])
   const broker = await Aedes.createBroker()
   const server = createServer(broker.handle)
   server.listen(0, '127.0.0.1')
@@ -322,7 +376,13 @@ test('Local MQTT broker reconnect, fresh heartbeat, delivery retry, real LWT and
       },
     })
     await node.subscribeAsync(topic(id, 'command'), { qos: 1 })
+    await node.subscribeAsync(topic(id, 'display'), { qos: 1 })
+    let screenJob: ReturnType<typeof applyDisplay.parse> | undefined
     node.on('message', (_topic, payload) => {
+      if (_topic === topic(id, 'display')) {
+        screenJob = applyDisplay.parse(JSON.parse(payload.toString()))
+        return
+      }
       jobs.push(ping.parse(JSON.parse(payload.toString())))
     })
     await node.publishAsync(path, bytes(online), { qos: 1, retain: true })
@@ -357,6 +417,35 @@ test('Local MQTT broker reconnect, fresh heartbeat, delivery retry, real LWT and
       { qos: 1 },
     )
     await until(async () => (await read(cmd.commandId)).status === 'completed', 'ACK missing')
+    await db.query("update public.device_commands set created_at=now()-interval '6 seconds' where id=$1", [
+      cmd.commandId,
+    ])
+    const screen = {
+      mode: 'message',
+      text: 'Тест',
+      timezone: 'Asia/Bishkek',
+      brightness: 70,
+      interval: 5,
+      animation: false,
+    } as const
+    const command = { type: 'display.apply', deviceId: id, request_id: uuid(), screen } as const
+    const sendScreen = { commands: 'ping', command } as const
+    assert.deepEqual(await queryLab(db, sendScreen, owner, 'aal1'), { error: 'DENIED' })
+    const next = commandSchema.parse(await queryLab(db, sendScreen))
+    assert.deepEqual(
+      await queryLab(db, {
+        commands: 'ping',
+        command: { ...command, screen: { ...screen, text: 'Другое' } },
+      }),
+      { error: 'KEY_REUSED' },
+    )
+    await until(async () => !!screenJob, 'screen command missing')
+    assert.deepEqual(screenJob?.payload, { ...screen, revision: 1 })
+    const ack = { ...base(id), commandId: next.commandId, status: 'completed' }
+    assert.equal(await receive('ack', { ...ack, revision: 2 }), 'denied')
+    await node.publishAsync(topic(id, 'ack'), bytes({ ...ack, revision: 1 }), { qos: 1 })
+    await until(async () => (await read(next.commandId)).status === 'completed', 'display ACK missing')
+    assert.equal((await registry(id)).screens[0].screen.text, 'Тест')
     node.stream.destroy()
     await until(async () => (await registry(id)).connection === 'offline', 'last will missing')
     assert.equal((await registry(id)).activity.filter((e) => e.type === 'device.disconnected').length, 1)
