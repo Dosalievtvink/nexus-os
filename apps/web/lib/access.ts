@@ -4,7 +4,14 @@ import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
 import { exploreArgs, graphNode, graphReceipt, searchHit, timelineRow } from '@nexus/core/graph'
-import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
+import {
+  loginSchema,
+  settingsSchema,
+  snapshotSchema,
+  notificationSchema,
+  type Login,
+  type Operation,
+} from '@nexus/core'
 import type { NextRequest } from 'next/server'
 import { projectSchema, resultSchema } from '@nexus/core/projects'
 import { inventoryResult, modelSchema } from '@nexus/core/arsenal'
@@ -14,7 +21,7 @@ export const errors = {
   INVALID: [400, 'Проверьте поля запроса.'],
   DEVICE_CONFLICT: [409, 'Устройство изменилось. Проверьте актуальные данные и повторите действие.'],
   CARD_CONFLICT: [409, 'Карточка изменилась. Сверьте данные и откройте форму заново.'],
-  ALREADY_LINKED: [409, 'Эта карточка уже связана с проектом.'],
+  ALREADY_LINKED: [409, 'Такая связь уже существует.'],
   STOCK_CONFLICT: [409, 'Остатки или модель изменились. Откройте форму заново и проверьте количество.'],
   STOCK_BUSY: [409, 'Сначала верните выданные экземпляры и снимите лишний резерв.'],
   STOCK_SHORT: [409, 'Недостаточно экземпляров для этой операции. Проверьте доступное количество.'],
@@ -24,6 +31,9 @@ export const errors = {
   DENIED: [403, 'Доступ закрыт.'],
   CONFLICT: [409, 'Настройки уже изменились. Обновите данные и повторите правку.'],
   LIMIT: [429, 'Слишком много запросов. Повторите через минуту.'],
+  ENROLLED: [409, 'Второй фактор уже настроен. Используйте обычный вход.'],
+  SETUP_EXPIRED: [410, 'Настройка истекла. Начните снова с паролем без кода письма.'],
+  PASSWORD: [400, 'Не удалось задать пароль. Проверьте требования Supabase к паролю.'],
   CONFIG: [503, 'Подключение к Supabase не настроено.'],
   UNAVAILABLE: [503, 'Не удалось связаться с сервисом. Повторите позже.'],
   MISSING: [404, 'Запись не найдена.'],
@@ -334,6 +344,91 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
   if (!data) throw new ApiError(edit ? 'CONFLICT' : 'DENIED')
   if (edit) return settingsSchema.parse(data)
   return { ...snapshotSchema.parse(data), local, fetchedAt: new Date().toISOString() }
+}
+
+const setupInput = z.discriminatedUnion('step', [
+  z.strictObject({
+    step: z.literal('enroll'),
+    email: loginSchema.shape.email,
+    invite: z
+      .strictObject({ access_token: z.string().min(1).max(8192), refresh_token: z.string().min(1).max(512) })
+      .optional(),
+    password: z
+      .string()
+      .min(12)
+      .max(128)
+      .refine((value) => new TextEncoder().encode(value).length <= 72),
+  }),
+  z.strictObject({ step: z.literal('verify'), ticket: z.uuidv4(), code: loginSchema.shape.code }),
+])
+
+// One owner, one development process. The invitation session never leaves the server.
+type Enrollment = { db: ReturnType<typeof client>; factorId: string; ticket: string; expires: number }
+let pending: Enrollment | undefined
+export async function setupOwner(request: NextRequest, input: unknown) {
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    process.env.NEXUS_LAB_ROOT ||
+    request.headers.get('host') !== '127.0.0.1:3000' ||
+    configuration().NEXUS_ORIGIN !== 'http://127.0.0.1:3000'
+  )
+    throw new ApiError('DENIED')
+  const parsed = setupInput.safeParse(input)
+  if (!parsed.success) throw new ApiError('INVALID')
+  const command = parsed.data
+  if (command.step === 'verify') {
+    const entry = pending
+    if (!entry || entry.ticket !== command.ticket || entry.expires <= Date.now())
+      throw new ApiError('SETUP_EXPIRED')
+    const { error } = await entry.db.auth.mfa.challengeAndVerify({
+      factorId: entry.factorId,
+      code: command.code,
+    })
+    if (error) throw new ApiError(error.status === 429 ? 'LIMIT' : 'AUTH')
+    pending = undefined
+    try {
+      const { data, error: readError } = await entry.db.rpc('foundation_snapshot')
+      if (readError || !snapshotSchema.safeParse(data).success) throw new ApiError('UNAVAILABLE')
+      return { ok: true }
+    } finally {
+      await entry.db.auth.signOut({ scope: 'local' })
+    }
+  }
+  const { email, invite, password } = command
+  const db = client()
+  const auth = invite
+    ? await db.auth.setSession(invite)
+    : await db.auth.signInWithPassword({ email, password })
+  const user = auth.data.user
+  try {
+    if (auth.error || !auth.data.session || !user || user.id !== configuration().NEXUS_OWNER_ID)
+      throw new ApiError(auth.error?.status === 429 ? 'LIMIT' : 'AUTH')
+    if (invite && (!user.invited_at || user.email?.toLowerCase() !== email.toLowerCase()))
+      throw new ApiError('DENIED')
+    if (user.factors?.some((f) => f.status === 'verified')) throw new ApiError('ENROLLED')
+    const denied = await db.rpc('foundation_snapshot')
+    if (denied.error || denied.data !== null) throw new ApiError('DENIED')
+    if (invite) {
+      const updated = await db.auth.updateUser({ password })
+      if (updated.error) throw new ApiError('PASSWORD')
+    }
+    const enrollment = await db.auth.mfa.enroll({ factorType: 'totp', issuer: 'NEXUS OS' })
+    if (enrollment.error) throw new ApiError('UNAVAILABLE')
+    const ticket = crypto.randomUUID()
+    const entry = { ticket, db, factorId: enrollment.data.id, expires: Date.now() + 300000 }
+    pending = entry
+    setTimeout(() => {
+      if (pending === entry) {
+        pending = undefined
+        void db.auth.signOut({ scope: 'local' }).catch(() => {})
+      }
+    }, 300000).unref()
+    return { ticket, qr: enrollment.data.totp.qr_code }
+  } catch (err) {
+    if (auth.data.session && !(invite && err instanceof ApiError && err.code === 'PASSWORD'))
+      await db.auth.signOut({ scope: 'local' })
+    throw err
+  }
 }
 
 export async function signIn({ email, password, code }: Login) {

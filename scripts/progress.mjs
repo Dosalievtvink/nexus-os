@@ -7,5 +7,5 @@ if (!completed || !count(tasks)) throw Error('Проверьте структу�
 const done = count(completed)
 const total = count(tasks)
 console.log(
-  `Выполнено ${done} из ${total} задач (${Math.round((done * 100) / total)}%). Без взвешивания по сложности.`,
+  `Локально выполнено ${done} из ${total} задач (${Math.round((done * 100) / total)}%). Облачная приёмка учитывается отдельно.`,
 )

@@ -116,6 +116,11 @@ function EntryRow({ item, zone, chain }: { item: Entry; zone: string; chain: boo
           <span>{status}</span>
           {event && (
             <>
+              {event.quantity !== undefined && (
+                <span>
+                  В составе · {event.previousQuantity} → {event.quantity} шт.
+                </span>
+              )}
               <code>{event.action}</code>
               {!chain && (
                 <Link className="action" href={route + '?correlationId=' + event.correlationId}>

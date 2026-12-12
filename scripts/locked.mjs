@@ -20,6 +20,8 @@ try {
   const health = await fetch(base + 'health')
   assert.equal(health.status, 200)
   assert.deepEqual(await health.json(), { status: 'ok' })
+  const setup = await fetch(base + 'setup', { method: 'POST' })
+  assert.equal(setup.status, 403)
   const dashboard = await fetch(base + 'dashboard')
   assert.equal(dashboard.status, 503)
   assert.equal((await dashboard.json()).error.code, 'CONFIG')

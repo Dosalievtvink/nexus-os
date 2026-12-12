@@ -14,6 +14,13 @@ export async function api<T>(
     | Change
     | MarkChange
     | Login
+    | {
+        step: 'enroll'
+        email: string
+        password: string
+        invite?: { access_token: string; refresh_token: string }
+      }
+    | { step: 'verify'; ticket: string; code: string }
     | import('@nexus/core/projects').WorkWrite
     | import('@nexus/core/arsenal').InventoryWrite
     | import('@nexus/core/devices').DeviceWrite

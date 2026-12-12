@@ -194,6 +194,97 @@ function Links({ d, projects, project, disabled, run }: Controls & { d: Device; 
     </section>
   )
 }
+function Composition({ d, items, disabled, run }: Controls & { d: Device; items: Dashboard['components'] }) {
+  const [selected, select] = useState('')
+  const [amount, setAmount] = useState('1')
+  const part = d.parts.find((c) => c.id === selected)
+  const quantity = Number(amount)
+  const scope = { id: d.id, revision: d.revision }
+  function choose(id: string) {
+    select(id)
+    setAmount(String(d.parts.find((c) => c.id === id)?.quantity ?? 1))
+  }
+  return (
+    <section className="card directoryProjects composition">
+      <h2>Состав устройства</h2>
+      <p className="muted">
+        Количество в составе не меняет остаток на складе. Резерв и выдача оформляются в Arsenal.
+      </p>
+      {!d.archived_at && items.length > 0 && (
+        <form
+          className="workToolbar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (selected && !disabled && quantity !== part?.quantity)
+              void run({ ...scope, action: 'component.set', component_id: selected, quantity })
+          }}
+        >
+          <select
+            aria-label="Компонент из Arsenal"
+            required
+            disabled={disabled}
+            value={selected}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">Выберите компонент</option>
+            {items.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <label>
+            Шт.{' '}
+            <input
+              type="number"
+              min={1}
+              max={1000000}
+              required
+              aria-label="Количество в устройстве"
+              disabled={disabled}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </label>
+          <button className="ghost" disabled={disabled || !selected || part?.quantity === quantity}>
+            {part ? 'Изменить количество' : 'Добавить в состав'}
+          </button>
+        </form>
+      )}
+      {!d.parts.length && <p className="muted">Состав пока не указан</p>}
+      {d.parts.map((c) => (
+        <div key={c.id} className="material">
+          <div>
+            <Link href={'/arsenal?id=' + c.id}>
+              {c.name} <ArrowUpRight size={14} />
+            </Link>
+            <small>
+              В составе · {c.quantity} шт. ·{' '}
+              {c.available === null ? 'Остаток неизвестен' : 'Доступно на складе · ' + c.available + ' шт.'}
+            </small>
+          </div>
+          {!d.archived_at && (
+            <div className="buttons">
+              <button className="action" disabled={disabled} onClick={() => choose(c.id)}>
+                Изменить
+              </button>
+              <button
+                className="action"
+                disabled={disabled}
+                onClick={() => {
+                  if (window.confirm('Убрать «' + c.name + '» из состава? Остаток на складе сохранится.'))
+                    void run({ ...scope, action: 'component.remove', component_id: c.id })
+                }}
+              >
+                Убрать
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
 function Diagnostic({
   d,
   disabled,
@@ -381,6 +472,7 @@ function Details({
             )}
           </section>
           <Links d={d} projects={data.projects} {...controls} />
+          <Composition key={d.id + ':' + d.revision} d={d} items={data.components} {...controls} />
           <section className="card deviceHistory">
             <div className="row">
               <h2>История</h2>

@@ -46,6 +46,13 @@ export const deviceWrite = z.discriminatedUnion('action', [
     fields: deviceFields,
   }),
   z.strictObject({ ...scope, action: z.literal('update'), fields: deviceFields }),
+  z.strictObject({
+    ...scope,
+    action: z.literal('component.set'),
+    component_id: id,
+    quantity: z.int().min(1).max(1000000),
+  }),
+  z.strictObject({ ...scope, action: z.literal('component.remove'), component_id: id }),
   z.strictObject({ ...scope, action: z.enum(['link', 'unlink']), project_id: id }),
   z.strictObject({ ...scope, action: z.enum(['archive', 'restore']) }),
   z
@@ -105,6 +112,16 @@ export const deviceSchema = z.strictObject({
   rssi: z.int().nullable(),
   uptime_seconds: z.int().nonnegative().nullable(),
   projects: z.array(z.strictObject({ id, name: z.string(), hidden: z.boolean(), archived: z.boolean() })),
+  parts: z
+    .array(
+      z.strictObject({
+        id,
+        name: z.string(),
+        quantity: z.int().positive(),
+        available: z.int().nonnegative().nullable(),
+      }),
+    )
+    .default([]),
   capabilities: scopes,
   allowed: scopes,
   config_version: revision.nullable(),

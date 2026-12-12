@@ -73,6 +73,8 @@ export const interactionSchema = z.strictObject({
   ...row,
   destination: entitySchema.nullable(),
   relationshipType: z.string().nullable(),
+  previousQuantity: z.int().nonnegative().optional(),
+  quantity: z.int().nonnegative().optional(),
   source,
   action: z.string(),
   correlationId: uuid,

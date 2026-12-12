@@ -34,6 +34,11 @@ test('Initial import is idempotent with no invented statuses or quantities', asy
 test('Unknown, inactive, anonymous and single-factor users cannot read private rows', async () => {
   assert.equal(await queryLab(db, undefined, second), null)
   assert.equal(await queryLab(db, undefined, owner, 'aal1'), null)
+  const grants = await db.query(`
+    select proname from pg_proc where pronamespace='public'::regnamespace
+      and has_function_privilege('anon',oid,'execute')
+  `)
+  assert.deepEqual(grants.rows, [])
   await assert.rejects(
     db.transaction(async (tx) => {
       await tx.exec('set local role anon')

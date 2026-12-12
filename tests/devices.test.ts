@@ -8,6 +8,7 @@ import { snapshotSchema } from '@nexus/core'
 import { projectSchema } from '@nexus/core/projects'
 import { deviceSchema, deviceReceipt, deviceWrite, type DeviceCommand } from '@nexus/core/devices'
 import { interactionSchema } from '@nexus/core/interactions'
+import { modelSchema } from '@nexus/core/arsenal'
 import { graphNode, searchHit } from '@nexus/core/graph'
 type DB = Awaited<ReturnType<typeof createLab>>
 const root = process.cwd(),
@@ -247,4 +248,62 @@ test('Project quick-add, graph, history, hidden links and shared metadata stay i
   await write({ action: 'restore', id, revision: 7 })
   assert.ok((await getProject(p.id)).resources.find((r) => r.id === id)?.hidden)
   assert.ok(await graph())
+})
+
+test('Device composition shares one edge with Arsenal and tracks quantities without moving stock', async () => {
+  const { id } = deviceReceipt.parse(await write(create))
+  const { id: component_id, name } = (await snapshot()).components[0]
+  const inventory = async () =>
+    modelSchema.array().parse(await queryLab(db, { inventory: 'read', query: { id: component_id } }))[0]
+  const beforeModel = await inventory()
+  const cmd = { action: 'component.set', id, revision: 1, component_id, quantity: 2 } as const
+  const key = uuid()
+  assert.deepEqual(await write(cmd, uuid(), owner, 'aal1'), { error: 'DENIED' })
+  assert.deepEqual(await write({ ...cmd, component_id: (await snapshot(other)).components[0].id }), {
+    error: 'MISSING',
+  })
+  assert.deepEqual(await write({ ...cmd, quantity: 0 }), { error: 'INVALID' })
+  assert.deepEqual(await write(cmd, key), { id, revision: 2, replayed: false })
+  assert.deepEqual(await write(cmd, key), { id, revision: 2, replayed: true })
+  assert.deepEqual(await write({ ...cmd, quantity: 3 }, key), { error: 'KEY_REUSED' })
+  assert.deepEqual(await write(cmd), { error: 'DEVICE_CONFLICT' })
+  assert.deepEqual((await read(id))[0].parts, [
+    { id: component_id, name, quantity: 2, available: beforeModel.available },
+  ])
+  assert.deepEqual(await inventory(), { ...beforeModel, devices: [{ id, name: fields.name, quantity: 2 }] })
+  const edge = async () =>
+    graphNode
+      .array()
+      .parse(await queryLab(db, { explore: 'graph', query: {} }))
+      .find((n) => n.id === id)
+      ?.edges.find((e) => e.target === component_id && e.type === 'uses')
+  const original = await edge()
+  assert.ok(original)
+  await write({ ...cmd, revision: 2, quantity: 4 })
+  const remove = { action: 'component.remove', id, revision: 3, component_id } as const
+  assert.deepEqual(await write(remove), { id, revision: 4, replayed: false })
+  assert.equal(await edge(), undefined)
+  assert.deepEqual(await inventory(), beforeModel)
+  const history = interactionSchema
+    .array()
+    .parse(
+      await queryLab(db, { stream: 'interactions', query: { entityId: component_id, source: 'devices' } }),
+    )
+  assert.deepEqual(
+    history
+      .filter(
+        (e) => e.origin.id === id && e.destination?.id === component_id && e.relationshipType === 'uses',
+      )
+      .map((e) => [e.action, e.previousQuantity, e.quantity]),
+    [
+      ['device.component.removed', 4, 0],
+      ['device.component.updated', 2, 4],
+      ['device.component.added', 0, 2],
+    ],
+  )
+  await write({ ...cmd, revision: 4 })
+  assert.deepEqual(await edge(), original)
+  await write({ action: 'archive', id, revision: 5 })
+  assert.deepEqual(await write({ ...remove, revision: 6 }), { error: 'ARCHIVED' })
+  assert.deepEqual(await inventory(), beforeModel)
 })

@@ -20,6 +20,28 @@
 .devices .workTitle > div {
   min-width: 0;
 }
+.devices .composition {
+  grid-row: auto;
+}
+.composition .workToolbar {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.devices .composition select {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+.composition input {
+  width: 94px;
+}
+.composition .material {
+  flex-wrap: wrap;
+}
+.composition .material small {
+  display: block;
+  margin-top: 6px;
+}
 .deviceStatus {
   display: grid;
   grid-template-columns: 1fr 1.5fr 1fr 1fr;

@@ -13,7 +13,17 @@ import {
   markSchema,
   filterSchema,
 } from '@nexus/core'
-import { ApiError, errors, readOrWrite, checkOrigin, cookieName, isLab, signIn, signOut } from '@/lib/access'
+import {
+  ApiError,
+  errors,
+  readOrWrite,
+  checkOrigin,
+  cookieName,
+  isLab,
+  signIn,
+  signOut,
+  setupOwner,
+} from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ resource: string }> }
@@ -126,7 +136,13 @@ async function handle(request: NextRequest, context: Context) {
       if (!query.success || new Set(params.keys()).size !== params.size) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, { devices: 'read', query: query.data }))
     }
+    if (action === 'POST setup' && (process.env.NODE_ENV !== 'development' || process.env.NEXUS_LAB_ROOT))
+      throw new ApiError('DENIED')
     if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'POST setup') {
+      limit('login', 10)
+      return reply(await setupOwner(request, await body(request, 10240)))
+    }
     if (action === 'POST commands') {
       limit('write', 60)
       const parsed = pingRequest.safeParse(await body(request))

@@ -108,6 +108,7 @@ export const modelSchema = modelFields.extend({
   batches: z.array(lot),
   allocations: z.array(stock),
   links: z.array(z.object({ id, ...link })),
+  devices: z.array(z.strictObject({ id, name: z.string(), quantity: z.int().positive() })).default([]),
   history: z.array(history),
 })
 export type StockModel = z.infer<typeof modelSchema>

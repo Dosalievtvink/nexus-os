@@ -325,6 +325,18 @@ function Detail({ row: r, controls, data }: { row: StockModel; controls: Control
                 </div>
               </article>
             ))}
+            {r.devices.length > 0 && (
+              <>
+                <h3>В составе устройств</h3>
+                {r.devices.map((d) => (
+                  <div key={d.id} className="material">
+                    <Link href={'/engineering?id=' + d.id}>
+                      {d.name} · {d.quantity} шт. <ArrowUpRight size={14} />
+                    </Link>
+                  </div>
+                ))}
+              </>
+            )}
             {r.links.length > 0 && (
               <>
                 <h3>Связи с проектами</h3>

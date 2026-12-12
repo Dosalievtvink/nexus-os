@@ -5,6 +5,7 @@
 | Метод и путь | Вход | Ответ при успехе |
 | --- | --- | --- |
 | GET /health | Публичный, без тела | 200 `{"status":"ok"}` означает только ответ HTTP-процесса |
+| POST /setup | Только приватный локальный dev. enroll с email, password и сессией приглашения либо паролем при возобновлении. verify с ticket и code | Одноразовая настройка TOTP. QR и ticket действуют для этого процесса в течение 5 минут. После подтверждения требуется обычный вход |
 | POST /session | email, password, code из приложения TOTP | 200 `{"ok":true}`, HttpOnly cookie. Тело не возвращает сессию |
 | DELETE /session | Без тела | 200 `{"ok":true}` после выхода |
 | GET /dashboard | Приватный | 200 со снимком настроек, справочников и последних событий |
@@ -139,9 +140,13 @@ POST /devices принимает action и уникальный request_id (UUID
 | --- | --- |
 | create, update | fields содержит name (1–120), controller (до 120), firmware (до 80), url (HTTPS без данных входа, до 600, или null). В create передать project_id или null |
 | link, unlink | project_id активного проекта. Скрытие и возврат одной связи сохраняют карточку |
+| component.set | component_id и целое quantity от 1 до 1 000 000. Добавляет модель, меняет количество либо восстанавливает связь |
+| component.remove | component_id. Скрывает связь, сохраняет склад и историю |
 | policy | Полные массивы capabilities и allowed без повторений из status, telemetry, events, ack, config, display, command. allowed входит в capabilities. Обязателен boolean confirm, при расширении прав только true |
 | configure | Требует возможности config. В fields целое heartbeat_seconds (5–3600), report_seconds (null либо 1–86400 при наличии telemetry), timezone из настроек NEXUS. Создаёт следующую локальную версию без отправки |
 | archive, restore | Архив скрывает запись во всех проектах и отзывает разрешения. Восстановление сохраняет версии, возможности и видимость отдельных связей |
+
+GET /devices по id возвращает parts с id, name, quantity и available (null при неизвестном остатке). GET /components по id включает devices с id, name и quantity. История /interactions для device.component.added, updated и removed связывает устройство с моделью и возвращает previousQuantity и quantity. Ноль на границе добавления или удаления означает отсутствие в составе.
 
 ## Диагностика связи · III-02
 
