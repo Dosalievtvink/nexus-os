@@ -51,7 +51,16 @@ export function useRecords<T, C, R>(
     } catch (e) {
       if (
         e instanceof Failure &&
-        ['PROJECT_CONFLICT', 'STOCK_CONFLICT', 'MISSING', 'ARCHIVED', 'AUTH', 'DENIED'].includes(e.code)
+        [
+          'CARD_CONFLICT',
+          'ALREADY_LINKED',
+          'PROJECT_CONFLICT',
+          'STOCK_CONFLICT',
+          'MISSING',
+          'ARCHIVED',
+          'AUTH',
+          'DENIED',
+        ].includes(e.code)
       ) {
         await Promise.all([refresh(), reload()])
       }

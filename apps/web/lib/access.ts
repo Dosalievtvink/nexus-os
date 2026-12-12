@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { cardSchema, cardResult } from '@nexus/core/directory'
 import { z } from 'zod'
 import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
@@ -7,6 +8,8 @@ import { inventoryResult, modelSchema } from '@nexus/core/arsenal'
 
 export const errors = {
   INVALID: [400, 'Проверьте поля запроса.'],
+  CARD_CONFLICT: [409, 'Карточка изменилась. Сверьте данные и откройте форму заново.'],
+  ALREADY_LINKED: [409, 'Эта карточка уже связана с проектом.'],
   STOCK_CONFLICT: [409, 'Остатки или модель изменились. Откройте форму заново и проверьте количество.'],
   STOCK_BUSY: [409, 'Сначала верните выданные экземпляры и снимите лишний резерв.'],
   STOCK_SHORT: [409, 'Недостаточно экземпляров для этой операции. Проверьте доступное количество.'],
@@ -67,6 +70,18 @@ async function remote(token: string, edit?: Operation) {
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && 'directory' in edit) {
+    const result =
+      edit.directory === 'read'
+        ? await db.rpc('directory_page', {
+            card_kind: edit.kind,
+            selected: edit.query.id ?? null,
+            after_id: edit.query.after ?? null,
+          })
+        : await db.rpc('change_card', { command: edit.command })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && 'inventory' in edit) {
     const result =
       edit.inventory === 'read'
@@ -136,6 +151,29 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'directory' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    if (edit.directory === 'write') {
+      const failure = z
+        .object({
+          error: z.enum([
+            'CARD_CONFLICT',
+            'ALREADY_LINKED',
+            'MISSING',
+            'ARCHIVED',
+            'DENIED',
+            'INVALID',
+            'KEY_REUSED',
+          ]),
+        })
+        .safeParse(data)
+      if (failure.success) throw new ApiError(failure.data.error)
+      return cardResult.parse(data)
+    }
+    const items = cardSchema.array().parse(data)
+    if (edit.query.id && !items.length) throw new ApiError('MISSING')
+    return { items: items.slice(0, 40), next: items.length > 40 ? items[39].id : null }
   }
   if (edit && 'inventory' in edit) {
     if (!data) throw new ApiError('DENIED')

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { cardFilter, cardWrite } from '@nexus/core/directory'
 import { inventoryWrite, inventoryFilter } from '@nexus/core/arsenal'
 import { projectWriteSchema, taskWriteSchema, workFilter } from '@nexus/core/projects'
 import {
@@ -88,6 +89,21 @@ async function handle(request: NextRequest, context: Context) {
       return reply(await readOrWrite(request, parsed.data))
     }
     if (request.method !== 'GET') checkOrigin(request)
+    if (resource === 'contacts' || resource === 'documents') {
+      const kind = resource === 'contacts' ? 'contact' : 'document'
+      if (request.method === 'GET') {
+        limit('read', 180)
+        const query = cardFilter.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+        if (!query.success) throw new ApiError('INVALID')
+        return reply(await readOrWrite(request, { directory: 'read', kind, query: query.data }))
+      }
+      if (request.method === 'POST') {
+        limit('write', 60)
+        const command = cardWrite.safeParse(await body(request, 24576))
+        if (!command.success || command.data.kind !== kind) throw new ApiError('INVALID')
+        return reply(await readOrWrite(request, { directory: 'write', command: command.data }))
+      }
+    }
     if (action === 'GET components') {
       limit('read', 180)
       const query = inventoryFilter.safeParse(Object.fromEntries(request.nextUrl.searchParams))

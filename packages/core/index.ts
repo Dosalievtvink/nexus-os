@@ -89,6 +89,7 @@ export type Operation =
   | InboxFilter
   | import('@nexus/core/projects').ProjectOperation
   | import('@nexus/core/arsenal').InventoryOperation
+  | import('@nexus/core/directory').CardOperation
 export type InboxPage = { items: NotificationItem[]; next: string | null }
 
 export const snapshotSchema = z.object({
@@ -174,6 +175,22 @@ export const modules = [
   },
   {
     ...ownerModule,
+    id: 'contacts',
+    name: 'Контакты',
+    description: 'Люди и организации',
+    routes: ['/contacts'],
+    commands: [{ label: 'Новый контакт', href: '/contacts?new=1' }],
+  },
+  {
+    ...ownerModule,
+    id: 'vault',
+    name: 'The Vault',
+    description: 'Документы и ссылки',
+    routes: ['/vault'],
+    commands: [{ label: 'Новый документ', href: '/vault?new=1' }],
+  },
+  {
+    ...ownerModule,
     id: 'catalog',
     name: 'Каталог',
     description: 'Проекты и оборудование',
@@ -220,6 +237,19 @@ export const modules = [
 export const activeModules = modules.filter((m) => m.enabled)
 export const eventNames: Record<string, string> = {
   'workspace.created': 'Среда создана',
+  'contact.created': 'Контакт создан',
+  'contact.updated': 'Контакт изменён',
+  'contact.linked': 'Контакт связан с проектом',
+  'contact.unlinked': 'Связь с контактом скрыта',
+  'contact.archived': 'Контакт в архиве',
+  'contact.restored': 'Контакт восстановлен',
+  'contact.erased': 'Данные контакта удалены',
+  'document.created': 'Документ создан',
+  'document.updated': 'Документ изменён',
+  'document.linked': 'Документ связан с проектом',
+  'document.unlinked': 'Связь с документом скрыта',
+  'document.archived': 'Документ в архиве',
+  'document.restored': 'Документ восстановлен',
   'component.created': 'Добавлена модель',
   'component.updated': 'Модель обновлена',
   'batch.created': 'Партия добавлена',

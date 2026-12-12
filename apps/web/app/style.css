@@ -3,6 +3,7 @@
 @import './inbox.css';
 @import './work.css';
 @import './arsenal.css';
+@import './directory.css';
 :root {
   color-scheme: dark;
   --bg: #03060c;

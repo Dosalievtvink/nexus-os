@@ -74,6 +74,104 @@ function adapter(client) {
     },
   }
 }
+// The second transaction stays open for repeat and conflict checks.
+async function race(admin, a, b, firstWrite, secondWrite) {
+  for (const client of [a, b]) {
+    await client.query('BEGIN')
+    await client.query("select set_config('lab.user_id',$1,true),set_config('lab.aal','aal2',true)", [owner])
+    await client.query('set local role authenticated')
+  }
+  const firstResult = await firstWrite(a)
+  const pending = secondWrite(b)
+  // Wait for an actual lock dependency before committing the first transaction.
+  let blocked = false
+  try {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await admin.query('select $1::integer = any(pg_blocking_pids($2)) waiting', [
+        a.processID,
+        b.processID,
+      ])
+      if (rows[0].waiting) {
+        blocked = true
+        break
+      }
+      await delay(20)
+    }
+  } finally {
+    await a.query('COMMIT')
+  }
+  const secondResult = await pending
+  assert.equal(blocked, true)
+  return [firstResult, secondResult]
+}
+async function checkCardRace(admin, a, b, db, project_id) {
+  const fields = {
+    title: 'Test contact',
+    category: '',
+    url: null,
+    notes: '',
+    phone: '',
+    email: '',
+    organization: '',
+    position: '',
+  }
+  const { id, revision } = await queryLab(db, {
+    directory: 'write',
+    command: {
+      kind: 'contact',
+      action: 'create',
+      request_id: randomUUID(),
+      project_id,
+      fields,
+    },
+  })
+  assert.ok(id)
+  const project = async () => (await queryLab(db, { list: 'projects', id: project_id, offset: 0 }))[0]
+  const hide = {
+    action: 'resource.hide',
+    id,
+    project_id,
+    revision: (await project()).revision,
+    request_id: randomUUID(),
+  }
+  const update = {
+    kind: 'contact',
+    action: 'update',
+    id,
+    revision,
+    fields: { ...fields, title: 'Pending edit' },
+    request_id: randomUUID(),
+  }
+  const [hidden, stale] = await race(
+    admin,
+    a,
+    b,
+    async (client) =>
+      (await client.query('select public.change_project($1::jsonb) result', [hide])).rows[0].result,
+    async (client) =>
+      (await client.query('select public.change_card($1::jsonb) result', [update])).rows[0].result,
+  )
+  assert.equal(hidden.revision, hide.revision + 1)
+  assert.deepEqual(stale, { error: 'CARD_CONFLICT' })
+  await b.query('COMMIT')
+  const read = async () => (await queryLab(db, { directory: 'read', kind: 'contact', query: { id } }))[0]
+  const kept = await read()
+  assert.equal(kept.title, fields.title)
+  assert.equal(kept.projects[0].hidden, true)
+  assert.equal(kept.revision, revision + 1)
+  const saved = await queryLab(db, {
+    directory: 'write',
+    command: { ...update, revision: kept.revision, request_id: randomUUID() },
+  })
+  assert.equal(saved.revision, kept.revision + 1)
+  const [resource] = (await project()).resources
+  assert.equal(resource.hidden, true)
+  assert.equal(resource.title, update.fields.title)
+  assert.equal((await read()).activity.filter((e) => e.type === 'contact.updated').length, 1)
+  console.log(
+    'PostgreSQL · project hide won, stale shared card edit blocked, fresh edit preserved hidden link.',
+  )
+}
 async function check() {
   const admin = await connect()
   const info = (
@@ -124,33 +222,14 @@ async function check() {
   })
   const first = issue(data.projects[0]),
     second = issue(data.projects[1])
-  for (const client of [a, b]) {
-    await client.query('BEGIN')
-    await client.query("select set_config('lab.user_id',$1,true),set_config('lab.aal','aal2',true)", [owner])
-    await client.query('set local role authenticated')
-  }
-  const firstResult = await write(a, first)
+  const [firstResult, secondResult] = await race(
+    admin,
+    a,
+    b,
+    (client) => write(client, first),
+    (client) => write(client, second),
+  )
   assert.equal(firstResult.revision, 3)
-  const pending = write(b, second)
-  // Wait for an actual lock dependency before committing the first allocation.
-  let blocked = false
-  try {
-    for (let i = 0; i < 100; i++) {
-      const { rows } = await admin.query('select $1::integer = any(pg_blocking_pids($2)) waiting', [
-        a.processID,
-        b.processID,
-      ])
-      if (rows[0].waiting) {
-        blocked = true
-        break
-      }
-      await delay(20)
-    }
-  } finally {
-    await a.query('COMMIT')
-  }
-  const secondResult = await pending
-  assert.equal(blocked, true)
   assert.deepEqual(secondResult, { error: 'STOCK_CONFLICT' })
   assert.deepEqual(await write(b, { ...second, request_id: randomUUID(), revision: 3 }), {
     error: 'STOCK_SHORT',
@@ -165,6 +244,7 @@ async function check() {
       info.version +
       ' · two sessions, observed blocking, conflict, insufficient stock, replay OK. Issued 4/5 once.',
   )
+  await checkCardRace(admin, a, b, db, data.projects[2].id)
 }
 try {
   const pw = join(temp.path, 'init.pw')

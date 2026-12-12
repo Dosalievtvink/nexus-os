@@ -15,9 +15,12 @@ import {
   X,
 } from 'lucide-react'
 import { activeModules, type Dashboard, type Change, type Preferences, type MarkChange } from '@nexus/core'
-import { Bell, Command, FolderKanban, ListTodo, Boxes } from 'lucide-react'
+import { Bell, Command, FolderKanban, ListTodo, Boxes, ContactRound, Files, Ellipsis } from 'lucide-react'
 import dynamic from 'next/dynamic'
 const Work = dynamic(() => import('./work'), { loading: () => <p role="status">Загрузка проектов…</p> })
+const Directory = dynamic(() => import('./directory'), {
+  loading: () => <p role="status">Загрузка карточек…</p>,
+})
 const Arsenal = dynamic(() => import('./arsenal'), {
   loading: () => <p role="status">Загрузка оборудования…</p>,
 })
@@ -32,6 +35,8 @@ const icons = {
   projects: FolderKanban,
   tasks: ListTodo,
   arsenal: Boxes,
+  contacts: ContactRound,
+  vault: Files,
   catalog: Database,
   events: Activity,
   notifications: Bell,
@@ -95,23 +100,57 @@ function SignIn({ reload }: { reload: () => void }) {
 }
 
 function Navigation({ section }: { section: string }) {
+  const more = useRef<HTMLDialogElement>(null)
+  const secondary = ['contacts', 'vault', 'events', 'settings']
+  const extra = sections.filter((m) => secondary.includes(m.id))
   return (
-    <nav aria-label="Разделы">
-      {sections
-        .filter((m) => m.id !== 'notifications')
-        .map(({ id, name, icon: Icon }) => (
+    <>
+      <nav aria-label="Разделы">
+        {sections
+          .filter((m) => m.id !== 'notifications')
+          .map(({ id, name, icon: Icon }) => (
+            <Link
+              key={id}
+              href={'/' + id}
+              className={'nav-' + id + (secondary.includes(id) ? ' navSecondary' : '')}
+              aria-label={name}
+              aria-current={section === id ? 'page' : undefined}
+            >
+              <Icon size={19} />
+              <span>{name}</span>
+            </Link>
+          ))}
+        <button
+          className="navMore"
+          aria-label="Ещё"
+          aria-haspopup="dialog"
+          data-selected={secondary.includes(section)}
+          onClick={() => more.current?.showModal()}
+        >
+          <Ellipsis size={19} />
+          Ещё
+        </button>
+      </nav>
+      <dialog className="extraMenu" ref={more} aria-label="Другие разделы">
+        <div className="row">
+          <h2>Другие разделы</h2>
+          <button className="icon" aria-label="Закрыть" onClick={() => more.current?.close()}>
+            <X size={17} />
+          </button>
+        </div>
+        {extra.map(({ id, name, icon: Icon }) => (
           <Link
+            aria-current={section === id ? 'page' : undefined}
             key={id}
             href={'/' + id}
-            className={'nav-' + id}
-            aria-label={name}
-            aria-current={section === id ? 'page' : undefined}
+            onClick={() => more.current?.close()}
           >
-            <Icon size={19} />
-            <span>{name}</span>
+            <Icon size={18} />
+            {name}
           </Link>
         ))}
-    </nav>
+      </dialog>
+    </>
   )
 }
 
@@ -347,6 +386,14 @@ export default function Console({ section }: { section: string }) {
             <Work section={section} data={data} reload={reload} offline={offline} />
           )}
           {section === 'arsenal' && <Arsenal data={data} reload={reload} offline={offline} />}
+          {(section === 'contacts' || section === 'vault') && (
+            <Directory
+              kind={section === 'contacts' ? 'contact' : 'document'}
+              data={data}
+              reload={reload}
+              offline={offline}
+            />
+          )}
           {section === 'catalog' && <Catalog data={data} />}
           {section === 'events' && <Events data={data} />}
           {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}

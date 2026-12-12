@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { useState } from 'react'
+import { cardPath, cardSection } from '@nexus/core/directory'
 import {
   Archive,
   ArrowLeft,
@@ -50,6 +51,7 @@ function Materials({
   kind: Resource['kind']
 }) {
   const [hidden, setHidden] = useState(false)
+  const library = kind === 'contact' || kind === 'document' ? kind : null
   const resources = p.resources.filter((r) => r.kind === kind)
   const list = resources.filter((r) => r.hidden === hidden)
   return (
@@ -67,7 +69,19 @@ function Materials({
           </button>
         )}
       </div>
-      <p className="muted">Подписи и ссылки, добавленные вручную. Внешние сервисы не подключены.</p>
+      {library ? (
+        <div className="libraryContext">
+          <p className="muted">
+            Карточка может использоваться в нескольких проектах. «Скрыть» убирает её только из этого списка.
+          </p>
+          <Link className="action" href={cardSection(library) + (p.archived_at ? '' : '?project=' + p.id)}>
+            <Link2 size={15} />
+            {p.archived_at ? 'Открыть справочник' : 'Выбрать существующую карточку'}
+          </Link>
+        </div>
+      ) : (
+        <p className="muted">Подписи и ссылки, добавленные вручную. Внешние сервисы не подключены.</p>
+      )}
       {(hidden || resources.some((r) => r.hidden)) && (
         <label className="check">
           <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
@@ -77,7 +91,11 @@ function Materials({
       {!list.length && <p className="empty">Записей пока нет</p>}
       {list.map((r) => (
         <div className="material" key={r.id}>
-          {r.url ? (
+          {library ? (
+            <Link href={cardPath(library, r.id) + '&project=' + p.id}>
+              {r.title} <ArrowUpRight size={14} />
+            </Link>
+          ) : r.url ? (
             <a href={r.url} target="_blank" rel="noreferrer">
               {r.title} <ArrowUpRight size={14} />
             </a>
@@ -86,7 +104,12 @@ function Materials({
           )}
           {!p.archived_at && (
             <div className="buttons">
-              {!hidden && (
+              {!hidden && library && (
+                <Link className="action" href={cardPath(library, r.id) + '&edit=1&project=' + p.id}>
+                  Изменить
+                </Link>
+              )}
+              {!hidden && !library && (
                 <button
                   className="action"
                   onClick={() => controls.edit({ kind: 'resource', project: p, type: kind, resource: r })}
