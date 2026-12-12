@@ -241,7 +241,7 @@ export function Catalog({ data, compact = false }: { data: Dashboard; compact?: 
         <div className="record" key={item.id}>
           <span className="recordIcon">{projects ? <Layers3 size={18} /> : <Boxes size={18} />}</span>
           <span>
-            {'status' in item ? <Link href={'/projects?id=' + item.id}>{item.name}</Link> : item.name}
+            <Link href={('status' in item ? '/projects?id=' : '/arsenal?id=') + item.id}>{item.name}</Link>
           </span>
           <small>
             {'status' in item

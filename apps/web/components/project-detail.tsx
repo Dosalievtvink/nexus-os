@@ -142,6 +142,25 @@ function Components({
     <section className="card">
       <div className="row">
         <h2>Компоненты</h2>
+        <Link className="action" href={'/arsenal?project=' + p.id}>
+          Arsenal <ArrowUpRight size={14} />
+        </Link>
+      </div>
+      <h3>Распределение</h3>
+      {p.stock.map((item) => (
+        <div className="material" key={item.component_id}>
+          <Link href={'/arsenal?id=' + item.component_id + '&project=' + p.id}>
+            {data.components.find((c) => c.id === item.component_id)?.name ?? 'Карточка компонента'}{' '}
+            <ArrowUpRight size={14} />
+          </Link>
+          <small>
+            Резерв · {item.reserved} / Выдано · {item.issued}
+          </small>
+        </div>
+      ))}
+      {!p.stock.length && <p className="empty">Нет выданных экземпляров и резервов</p>}
+      <div className="row">
+        <h3>Связанные модели</h3>
         <Link className="action" href="/catalog?view=equipment">
           Каталог <ArrowUpRight size={14} />
         </Link>
@@ -168,7 +187,9 @@ function Components({
       )}
       {p.components.map((key) => (
         <div className="material" key={key}>
-          <span>{data.components.find((c) => c.id === key)?.name ?? 'Модель в архиве'}</span>
+          <Link href={'/arsenal?id=' + key + '&project=' + p.id}>
+            {data.components.find((c) => c.id === key)?.name ?? 'Модель в архиве'} <ArrowUpRight size={14} />
+          </Link>
           {!p.archived_at && (
             <button className="action" disabled={controls.disabled} onClick={() => toggle(key, false)}>
               <Unlink size={15} />
@@ -333,7 +354,7 @@ export function Detail({
               </Link>
               <Link href={url + '&tab=components'}>
                 <small>Компонентов</small>
-                <strong>{p.components.length}</strong>
+                <strong>{new Set([...p.components, ...p.stock.map((row) => row.component_id)]).size}</strong>
               </Link>
               <Link href={url + '&tab=document'}>
                 <small>Документов</small>

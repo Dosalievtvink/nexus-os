@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { inventoryWrite, inventoryFilter } from '@nexus/core/arsenal'
 import { projectWriteSchema, taskWriteSchema, workFilter } from '@nexus/core/projects'
 import {
   settingsSchema,
@@ -87,6 +88,18 @@ async function handle(request: NextRequest, context: Context) {
       return reply(await readOrWrite(request, parsed.data))
     }
     if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'GET components') {
+      limit('read', 180)
+      const query = inventoryFilter.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+      if (!query.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { inventory: 'read', query: query.data }))
+    }
+    if (action === 'POST components') {
+      limit('write', 60)
+      const command = inventoryWrite.safeParse(await body(request, 24576))
+      if (!command.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { inventory: 'write', command: command.data }))
+    }
     if (resource === 'projects' || resource === 'tasks') {
       if (request.method === 'GET') {
         limit('read', 180)

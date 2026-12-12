@@ -119,6 +119,11 @@ export const projectSchema = projectFields.extend({
   milestones: z.array(milestoneFields.extend(identity)),
   resources: z.array(resourceFields.extend({ ...identity, hidden: z.boolean() })),
   components: z.array(id),
+  stock: z
+    .array(
+      z.strictObject({ component_id: id, reserved: z.int().nonnegative(), issued: z.int().nonnegative() }),
+    )
+    .default([]),
   activity: z.array(z.object({ id, type: z.string(), created_at: timestamp, subject_id: id })),
 })
 export type Project = z.infer<typeof projectSchema>

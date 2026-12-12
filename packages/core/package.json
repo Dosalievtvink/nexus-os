@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "exports": {".":"./index.ts","./projects":"./projects.ts"},
+  "exports": {".":"./index.ts","./projects":"./projects.ts","./arsenal":"./arsenal.ts"},
   "dependencies": {
     "zod": "^4.1.0"
   }

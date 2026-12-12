@@ -83,7 +83,12 @@ export const filterSchema = z.strictObject({
 export type NotificationItem = z.infer<typeof notificationSchema>
 export type MarkChange = z.infer<typeof markSchema>
 export type InboxFilter = z.infer<typeof filterSchema>
-export type Operation = Change | MarkChange | InboxFilter | import('@nexus/core/projects').ProjectOperation
+export type Operation =
+  | Change
+  | MarkChange
+  | InboxFilter
+  | import('@nexus/core/projects').ProjectOperation
+  | import('@nexus/core/arsenal').InventoryOperation
 export type InboxPage = { items: NotificationItem[]; next: string | null }
 
 export const snapshotSchema = z.object({
@@ -161,6 +166,14 @@ export const modules = [
   },
   {
     ...ownerModule,
+    id: 'arsenal',
+    name: 'Arsenal',
+    description: 'Оборудование, партии и выдачи',
+    routes: ['/arsenal'],
+    commands: [{ label: 'Добавить компонент', href: '/arsenal?new=1' }],
+  },
+  {
+    ...ownerModule,
     id: 'catalog',
     name: 'Каталог',
     description: 'Проекты и оборудование',
@@ -207,6 +220,14 @@ export const modules = [
 export const activeModules = modules.filter((m) => m.enabled)
 export const eventNames: Record<string, string> = {
   'workspace.created': 'Среда создана',
+  'component.created': 'Добавлена модель',
+  'component.updated': 'Модель обновлена',
+  'batch.created': 'Партия добавлена',
+  'batch.updated': 'Партия изменена',
+  'stock.reserved': 'Зарезервировано',
+  'stock.issued': 'Выдано в проект',
+  'stock.released': 'Резерв снят',
+  'stock.returned': 'Возвращено из проекта',
   'project.created': 'Проект создан',
   'project.updated': 'Проект обновлён',
   'project.archived': 'Проект в архиве',

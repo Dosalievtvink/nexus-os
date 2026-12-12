@@ -20,6 +20,7 @@
     "check:memory": "node --test tests/memory.test.mjs",
     "test": "node --test tests/*.test.*",
     "test:e2e": "node scripts/e2e.mjs",
+    "test:inventory:pg": "node scripts/check-inventory.mjs",
     "test:locked": "node scripts/locked.mjs",
     "progress": "node scripts/progress.mjs"
   },

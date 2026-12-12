@@ -23,7 +23,8 @@ import {
   type WorkPage,
   type WorkResult,
 } from '@nexus/core/projects'
-import { api, Failure } from './api'
+import { api } from './api'
+import { useRecords } from './use-records'
 import { WorkEditor, type Controls, type Editor } from './work-editor'
 import { Detail, ProjectStatus } from './project-detail'
 import { Board, DueLabel, PriorityLabel } from './work-board'
@@ -192,14 +193,8 @@ export default function Work(props: Props) {
 function Workspace({ section, data, reload, offline, id }: Props & { id: string }) {
   const router = useRouter()
   const params = useSearchParams()
-  const [projects, setProjects] = useState<Project[]>()
-  const [readError, setReadError] = useState('')
   const [writeError, setWriteError] = useState('')
   const [editor, setEditor] = useState<Editor>()
-  const [busy, setBusy] = useState(false)
-  const [retry, setRetry] = useState(0)
-  const pending = useRef<{ key: string; body: string } | undefined>(undefined)
-  const lock = useRef(false)
   const opened = useRef(false)
   const list = section === 'tasks'
   const create = params.get('new') === '1'
@@ -216,31 +211,17 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
     }
     return rows
   }, [id, section])
-  const seq = useRef(0)
-  const refresh = useCallback(async () => {
-    const token = ++seq.current
-    try {
-      const rows = await load()
-      if (seq.current === token) {
-        setProjects(rows)
-        setReadError('')
-      }
-    } catch (e) {
-      if (seq.current !== token) return
-      if (e instanceof Failure && ['AUTH', 'DENIED', 'MISSING', 'CONFIG'].includes(e.code))
-        setProjects(undefined)
-      setReadError(e instanceof Error ? e.message : 'Не удалось загрузить проекты')
-    }
-  }, [load])
-  // A write refreshes both views itself. A background snapshot must not cancel that read.
-  useEffect(() => {
-    if (!lock.current) void refresh()
-  }, [refresh, data.fetchedAt, retry])
-  useEffect(
-    () => () => {
-      seq.current++
-    },
-    [],
+  const {
+    rows: projects,
+    busy,
+    readError,
+    refresh,
+    execute,
+  } = useRecords(data.fetchedAt, reload, load, (command: Command, request_id: string) =>
+    api<WorkResult>(command.action.startsWith('task.') ? 'tasks' : 'projects', 'POST', {
+      ...command,
+      request_id,
+    }),
   )
   useEffect(() => {
     if (!create) {
@@ -261,33 +242,12 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
       setWriteError('')
     },
     async execute(command: Command) {
-      if (lock.current) throw new Error('Дождитесь завершения записи.')
-      lock.current = true
-      setBusy(true)
       setWriteError('')
       try {
-        const body = JSON.stringify(command)
-        if (pending.current?.body !== body) pending.current = { key: crypto.randomUUID(), body }
-        const result = await api<WorkResult>(
-          command.action.startsWith('task.') ? 'tasks' : 'projects',
-          'POST',
-          { ...command, request_id: pending.current.key },
-        )
-        pending.current = undefined
-        await Promise.all([refresh(), reload()])
-        return result
+        return await execute(command)
       } catch (e) {
-        if (
-          e instanceof Failure &&
-          ['PROJECT_CONFLICT', 'MISSING', 'ARCHIVED', 'AUTH', 'DENIED'].includes(e.code)
-        ) {
-          await Promise.all([refresh(), reload()])
-        }
         if (!editor) setWriteError(e instanceof Error ? e.message : 'Ошибка сохранения')
         throw e
-      } finally {
-        lock.current = false
-        setBusy(false)
       }
     },
   }
@@ -301,7 +261,7 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
       {readError && (
         <div role="alert" className="notice">
           {readError}
-          <button onClick={() => setRetry((n) => n + 1)}>Повторить</button>
+          <button onClick={refresh}>Повторить</button>
           <Link href="/projects">К списку</Link>
         </div>
       )}

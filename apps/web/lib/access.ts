@@ -3,9 +3,15 @@ import { z } from 'zod'
 import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
 import { projectSchema, resultSchema } from '@nexus/core/projects'
+import { inventoryResult, modelSchema } from '@nexus/core/arsenal'
 
 export const errors = {
   INVALID: [400, 'Проверьте поля запроса.'],
+  STOCK_CONFLICT: [409, 'Остатки или модель изменились. Откройте форму заново и проверьте количество.'],
+  STOCK_BUSY: [409, 'Сначала верните выданные экземпляры и снимите лишний резерв.'],
+  STOCK_SHORT: [409, 'Недостаточно экземпляров для этой операции. Проверьте доступное количество.'],
+  MODEL_TAKEN: [409, 'Компонент с этим названием уже есть в Arsenal.'],
+  BATCH_TAKEN: [409, 'Для этой модели уже есть партия с таким названием.'],
   AUTH: [401, 'Требуется вход в NEXUS OS.'],
   DENIED: [403, 'Доступ закрыт.'],
   CONFLICT: [409, 'Настройки уже изменились. Обновите данные и повторите правку.'],
@@ -61,6 +67,17 @@ async function remote(token: string, edit?: Operation) {
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && 'inventory' in edit) {
+    const result =
+      edit.inventory === 'read'
+        ? await db.rpc('inventory_page', {
+            selected: edit.query.id ?? null,
+            after_id: edit.query.after ?? null,
+          })
+        : await db.rpc('change_inventory', { command: edit.command })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && ('action' in edit || 'list' in edit)) {
     const result =
       'list' in edit
@@ -119,6 +136,32 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'inventory' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    if (edit.inventory === 'write') {
+      const failure = z
+        .object({
+          error: z.enum([
+            'STOCK_CONFLICT',
+            'STOCK_BUSY',
+            'STOCK_SHORT',
+            'MODEL_TAKEN',
+            'BATCH_TAKEN',
+            'MISSING',
+            'ARCHIVED',
+            'DENIED',
+            'INVALID',
+            'KEY_REUSED',
+          ]),
+        })
+        .safeParse(data)
+      if (failure.success) throw new ApiError(failure.data.error)
+      return inventoryResult.parse(data)
+    }
+    const items = z.array(modelSchema).parse(data)
+    if (edit.query.id && !items.length) throw new ApiError('MISSING')
+    return { items: items.slice(0, 40), next: items.length > 40 ? items[39].id : null }
   }
   if (edit && 'action' in edit) {
     const failure = z

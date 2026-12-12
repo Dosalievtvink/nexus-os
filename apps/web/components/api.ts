@@ -10,7 +10,12 @@ export class Failure extends Error {
 export async function api<T>(
   path: string,
   method = 'GET',
-  body?: Change | MarkChange | Login | import('@nexus/core/projects').WorkWrite,
+  body?:
+    | Change
+    | MarkChange
+    | Login
+    | import('@nexus/core/projects').WorkWrite
+    | import('@nexus/core/arsenal').InventoryWrite,
 ): Promise<T> {
   try {
     const res = await fetch('/api/v1/' + path, {

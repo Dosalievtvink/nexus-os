@@ -1,0 +1,208 @@
+// Optional Windows integration test. Only the fresh cluster created here can be used.
+import { randomBytes, randomUUID } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
+import { mkdtempDisposable, realpath, writeFile, unlink } from 'node:fs/promises'
+import { join, dirname, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import assert from 'node:assert/strict'
+import { migrateLab, owner, provision, queryLab } from '../apps/web/lib/lab.ts'
+
+if (process.platform !== 'win32' || process.arch !== 'x64')
+  throw Error('This optional PostgreSQL fixture requires Windows x64.')
+const root = process.cwd()
+const base = join(root, '.local', 'pg-check')
+if (!existsSync(join(base, 'node_modules', 'pg')))
+  throw Error('Prepare .local/pg-check as documented in README.md.')
+const { Client } = createRequire(join(base, 'package.json'))('pg')
+const bin = join(base, 'node_modules', '@embedded-postgres', 'windows-x64', 'native', 'bin')
+const host = '127.0.0.1'
+const user = 'nexus_lab'
+const password = randomBytes(32).toString('hex')
+const probe = createServer()
+await new Promise((ok, fail) => probe.on('error', fail).listen(0, host, ok))
+const { port } = probe.address()
+await new Promise((ok) => probe.close(ok))
+const temp = await mkdtempDisposable(join(base, 'race-'))
+assert.equal(dirname(await realpath(temp.path)), await realpath(base))
+const database = join(temp.path, 'db')
+const clients = []
+const run = (tool, ...args) => {
+  const proc = spawnSync(join(bin, tool + '.exe'), args, {
+    windowsHide: true,
+    cwd: base,
+    stdio: tool === 'pg_ctl' ? 'ignore' : 'pipe',
+    encoding: 'utf8',
+    timeout: 35000,
+  })
+  if (proc.error) throw proc.error
+  if (proc.status !== 0) throw Error(tool + ' failed (exit ' + proc.status + '). ' + (proc.stderr ?? ''))
+}
+async function connect() {
+  const client = new Client({
+    host,
+    port,
+    user,
+    password,
+    database: 'postgres',
+    ssl: false,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
+  })
+  await client.connect()
+  clients.push(client)
+  return client
+}
+// Reuse the same test Auth fixture and migration/provision code as PGlite.
+function adapter(client) {
+  const sql = client.query.bind(client)
+  return {
+    exec: sql,
+    query: sql,
+    async transaction(callback) {
+      await sql('BEGIN')
+      try {
+        const result = await callback({ query: sql, exec: sql })
+        await sql('COMMIT')
+        return result
+      } catch (error) {
+        await sql('ROLLBACK')
+        throw error
+      }
+    },
+  }
+}
+async function check() {
+  const admin = await connect()
+  const info = (
+    await admin.query(
+      "select current_setting('data_directory') as dir, current_setting('server_version') as version",
+    )
+  ).rows[0]
+  assert.equal(await realpath(resolve(info.dir)), await realpath(database))
+  const db = adapter(admin)
+  await migrateLab(db, root)
+  await provision(db, root, owner)
+  const data = await queryLab(db)
+  const component_id = data.components[0].id
+  const added = await queryLab(db, {
+    inventory: 'write',
+    command: {
+      action: 'batch.create',
+      request_id: randomUUID(),
+      component_id,
+      revision: 1,
+      fields: {
+        label: 'Race test',
+        condition: 'good',
+        quantity: 5,
+        location: '',
+        unit_cost: null,
+        purchased_on: null,
+      },
+    },
+  })
+  assert.ok(added.batch_id)
+  const a = await connect(),
+    b = await connect()
+  assert.notEqual(a.processID, b.processID)
+  const write = (client, cmd) =>
+    client
+      .query('select public.change_inventory($1::jsonb) result', [JSON.stringify(cmd)])
+      .then((r) => r.rows[0].result)
+  const issue = (project) => ({
+    action: 'stock.allocate',
+    request_id: randomUUID(),
+    component_id,
+    batch_id: added.batch_id,
+    revision: added.revision,
+    state: 'issued',
+    quantity: 4,
+    project_id: project.id,
+  })
+  const first = issue(data.projects[0]),
+    second = issue(data.projects[1])
+  for (const client of [a, b]) {
+    await client.query('BEGIN')
+    await client.query("select set_config('lab.user_id',$1,true),set_config('lab.aal','aal2',true)", [owner])
+    await client.query('set local role authenticated')
+  }
+  const firstResult = await write(a, first)
+  assert.equal(firstResult.revision, 3)
+  const pending = write(b, second)
+  // Wait for an actual lock dependency before committing the first allocation.
+  let blocked = false
+  try {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await admin.query('select $1::integer = any(pg_blocking_pids($2)) waiting', [
+        a.processID,
+        b.processID,
+      ])
+      if (rows[0].waiting) {
+        blocked = true
+        break
+      }
+      await delay(20)
+    }
+  } finally {
+    await a.query('COMMIT')
+  }
+  const secondResult = await pending
+  assert.equal(blocked, true)
+  assert.deepEqual(secondResult, { error: 'STOCK_CONFLICT' })
+  assert.deepEqual(await write(b, { ...second, request_id: randomUUID(), revision: 3 }), {
+    error: 'STOCK_SHORT',
+  })
+  assert.deepEqual(await write(b, first), { ...firstResult, replayed: true })
+  await b.query('COMMIT')
+  const [row] = await queryLab(db, { inventory: 'read', query: { id: component_id } })
+  assert.deepEqual([row.quantity, row.available, row.issued, row.allocations.length], [5, 1, 4, 1])
+  assert.equal(row.history.filter((e) => e.type === 'stock.issued').length, 1)
+  console.log(
+    'PostgreSQL ' +
+      info.version +
+      ' · two sessions, observed blocking, conflict, insufficient stock, replay OK. Issued 4/5 once.',
+  )
+}
+try {
+  const pw = join(temp.path, 'init.pw')
+  await writeFile(pw, password + '\n', { flag: 'wx', mode: 0o600 })
+  try {
+    run(
+      'initdb',
+      '-D',
+      database,
+      '-U',
+      user,
+      '-A',
+      'scram-sha-256',
+      '--pwfile=' + pw,
+      '--no-locale',
+      '-E',
+      'UTF8',
+    )
+  } finally {
+    await unlink(pw)
+  }
+  run(
+    'pg_ctl',
+    '-D',
+    database,
+    '-l',
+    join(temp.path, 'postgres.log'),
+    '-w',
+    '-t',
+    '20',
+    '-o',
+    '-h ' + host + ' -p ' + port,
+    'start',
+  )
+  await check()
+} finally {
+  await Promise.allSettled(clients.map((client) => client.end()))
+  if (existsSync(join(database, 'postmaster.pid')))
+    run('pg_ctl', '-D', database, '-m', 'fast', '-w', '-t', '20', 'stop')
+  await temp.remove()
+}

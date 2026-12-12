@@ -23,6 +23,10 @@ test('Upgrade legacy v1 in place, reopen backup in isolation and reject modified
       display_name: 'До обновления',
       show_catalog: false,
     } as import('@nexus/core').Preferences)
+    // Simulate one legacy known quantity among otherwise unknown balances.
+    await db.exec(
+      'update public.components set quantity=3 where id=(select id from public.components order by id limit 1)',
+    )
     // Reproduce the original untracked v1 database in a disposable in-memory fixture.
     await db.exec('drop schema nexus_lab cascade')
     const before = (await queryLab(db)) as Record<string, unknown>
@@ -30,6 +34,8 @@ test('Upgrade legacy v1 in place, reopen backup in isolation and reject modified
     const after = (await queryLab(db)) as Record<string, unknown>
     for (const field of ['projects', 'components', 'settings', 'events'])
       assert.deepEqual(after[field], before[field])
+    const legacy = await db.query('select quantity, condition, available from public.batch_balance')
+    assert.deepEqual(legacy.rows, [{ quantity: 3, condition: 'unknown', available: 0 }])
     await migrateLab(db, root, backups)
     assert.deepEqual(await queryLab(db), after)
     const files = await readdir(backups)

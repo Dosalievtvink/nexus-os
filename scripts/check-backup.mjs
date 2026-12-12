@@ -27,6 +27,7 @@ try {
   const restored = snapshotSchema.parse(await queryLab(db))
   for (const key of [
     'projects',
+    'openTasks',
     'components',
     'settings',
     'events',

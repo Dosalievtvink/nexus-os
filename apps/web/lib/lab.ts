@@ -120,6 +120,18 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
       )
       return rows[0].snapshot
     }
+    if ('inventory' in edit) {
+      const { rows } =
+        edit.inventory === 'read'
+          ? await tx.query<{ result: unknown }>('select public.inventory_page($1,$2) as result', [
+              edit.query.id ?? null,
+              edit.query.after ?? null,
+            ])
+          : await tx.query<{ result: unknown }>('select public.change_inventory($1::jsonb) as result', [
+              JSON.stringify(edit.command),
+            ])
+      return rows[0].result
+    }
     if ('list' in edit) {
       const { rows } = await tx.query<{ result: unknown }>('select public.project_page($1,$2,$3) as result', [
         edit.id ?? null,

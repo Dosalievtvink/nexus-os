@@ -15,9 +15,12 @@ import {
   X,
 } from 'lucide-react'
 import { activeModules, type Dashboard, type Change, type Preferences, type MarkChange } from '@nexus/core'
-import { Bell, Command, FolderKanban, ListTodo } from 'lucide-react'
+import { Bell, Command, FolderKanban, ListTodo, Boxes } from 'lucide-react'
 import dynamic from 'next/dynamic'
 const Work = dynamic(() => import('./work'), { loading: () => <p role="status">Загрузка проектов…</p> })
+const Arsenal = dynamic(() => import('./arsenal'), {
+  loading: () => <p role="status">Загрузка оборудования…</p>,
+})
 import { Mark } from './mark'
 import { Catalog, Events, Overview, Settings } from './panels'
 import { Banner, Channels, Inbox } from './inbox'
@@ -28,6 +31,7 @@ const icons = {
   dashboard: LayoutDashboard,
   projects: FolderKanban,
   tasks: ListTodo,
+  arsenal: Boxes,
   catalog: Database,
   events: Activity,
   notifications: Bell,
@@ -342,6 +346,7 @@ export default function Console({ section }: { section: string }) {
           {(section === 'projects' || section === 'tasks') && (
             <Work section={section} data={data} reload={reload} offline={offline} />
           )}
+          {section === 'arsenal' && <Arsenal data={data} reload={reload} offline={offline} />}
           {section === 'catalog' && <Catalog data={data} />}
           {section === 'events' && <Events data={data} />}
           {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}
