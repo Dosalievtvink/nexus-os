@@ -140,6 +140,16 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
       )
       return rows[0].result
     }
+    if ('commands' in edit) {
+      const { rows } =
+        edit.commands === 'read'
+          ? await tx.query<{ result: unknown }>('select public.command_page($1) as result', [edit.id])
+          : await tx.query<{ result: unknown }>('select public.enqueue_ping($1,$2) as result', [
+              edit.command.deviceId,
+              edit.command.request_id,
+            ])
+      return rows[0].result
+    }
     if ('devices' in edit) {
       const { rows } =
         edit.devices === 'read'

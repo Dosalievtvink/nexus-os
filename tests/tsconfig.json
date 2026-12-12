@@ -9,6 +9,7 @@
   },
   "include": [
     "**/*.ts",
+    "../apps/iot-gateway/*.ts",
     "../playwright.config.ts"
   ]
 }

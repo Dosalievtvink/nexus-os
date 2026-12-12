@@ -111,6 +111,14 @@ graph_state хранит координаты, ревизию исходного
 
 device_page выдаёт до 41 строки под RLS. change_device блокирует пространство, проверяет права, ревизию и повтор по уникальной паре workspace_id и correlation_id для источника devices. Запись изменения и события атомарна. Правка данных и архив обновляют версии связанных проектов, отдельная связь меняет версию своего проекта. project_page учитывает события devices с project_id. В domain_interactions добавлены устройства, visible_objects соблюдает видимость связей. foundation_snapshot выдаёт последнюю видимую регистрацию.
 
+## NEXUS LINK · миграция 010
+
+[SQL](../supabase/migrations/202612130010_gateway.sql) расширяет devices полями session_id, status_at, heartbeat_seconds, measured_at и reported_firmware. При новом подключении прежние измерения убираются из карточки. Обновление связи не меняет ревизию пользовательских правок. device_page вычисляет stale, возвращает gateway_online и последнюю проверку по id. gateway_health хранит время сигнала по пространству. В foundation_snapshot добавлено gatewayOnline.
+
+- telemetry хранит отдельные строки с уникальной парой device_id, message_id и индексом по времени измерения. measured_at берётся из сообщения, received_at назначается в БД. Более ранняя точка не заменяет свежую. Уведомления на каждую точку не создаются.
+- device_commands хранит только диагностику связи, идентификатор запроса уникален в пространстве. enqueue_ping проверяет владельца с aal2, закрытый архив, права и частоту. command_status учитывает срок и без запущенного процесса. При следующем poll или отзыве фиксируется итоговый статус. Переходы образуют цепочку событий gateway с correlation_id = commandId. Статус disconnected создаёт предупреждение через триггер 003.
+- В закрытой схеме nexus_link таблица bindings связывает PostgreSQL LOGIN с одним пространством. receipts хранит идентификаторы входящих сообщений кроме телеметрии в течение суток. poll сверяет подписки, обновляет состояние процесса, завершает просроченные запросы и чистит receipts. claim выдаёт задание через FOR UPDATE SKIP LOCKED с временной блокировкой повторной выдачи. published фиксирует подтверждение брокера. receive сверяет права и принимает status, telemetry, events и ack. Роль процесса получает только [четыре функции](SECURITY.md).
+
 ## Обновление локальной PGlite
 
 При запуске лаборатории `migrateLab` сверяет упорядоченные имена и SHA-256 в закрытой схеме nexus_lab.migrations. Ранее созданные базы без журнала с public.profiles принимаются как первая версия. Перед изменением существующей дисковой БД создаются gzip-архив каталога PGlite и отдельная сумма SHA-256. Все недостающие миграции и журнал применяются одной транзакцией. Каждый файл миграции должен иметь одну внешнюю пару BEGIN и COMMIT. Не менять применённые файлы и порядок версий.
@@ -122,7 +130,7 @@ device_page выдаёт до 41 строки под RLS. change_device блок
 | Этап | Таблицы и связи | Особые проверки |
 | --- | --- | --- |
 | II | Карточки contacts и documents в 006, interactions → entities в 007, graph_state и видимые проекции в 008 | Не сохранять межпространственные ссылки |
-| III–IV | devices и связи contains, device_capabilities, device_configs в 009. Далее telemetry, device_commands, firmware_versions, display_profiles | Стабильный UUID устройства используется как deviceId для MQTT. Уникальны пара устройство + message_id и command_id. Индекс (device, measured_at DESC), received_at для свежести. Конфигурации версионировать |
+| III–IV | devices и связи contains, device_capabilities, device_configs в 009. telemetry и device_commands в 010. Далее firmware_versions, display_profiles | Стабильный UUID устройства используется как deviceId для MQTT. Уникальны пара устройство + message_id и command_id. Индекс (device, measured_at DESC), received_at для свежести. Конфигурации версионировать |
 | V | accounts, transactions, budgets, subscriptions, experiments → experiment_results, ideas, decisions, история контактов и документы → файлы с версиями | Сумма numeric(20,4), KGS по умолчанию, валюты раздельно. Связанные стороны внутреннего перевода исключить из доходов и расходов. Изменения бюджета атомарны |
 | VI | integrations, repositories → deployments, snippets, webhooks, service_monitors → monitor_checks | Уникальный delivery_id в пределах интеграции. Ссылки на защищённые настройки, без содержимого секретов |
 | VII | protocols → protocol_runs, внешняя доставка notifications, очередь доставки, audit_logs | Уникальность запуска по триггеру и ключу действия. Аудит действий отделён от пользовательской ленты |

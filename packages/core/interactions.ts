@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { eventNames } from '@nexus/core'
 
 export const sources = {
+  gateway: 'IoT Gateway',
   devices: 'Устройства',
   graph: 'Граф',
   projects: 'Проекты и задачи',
@@ -27,7 +28,7 @@ export const relations: Record<string, string> = {
   assigned_to: 'Назначен проекту',
 }
 const uuid = z.uuid()
-const source = z.enum(['projects', 'inventory', 'directory', 'graph', 'devices'])
+const source = z.enum(['projects', 'inventory', 'directory', 'graph', 'devices', 'gateway'])
 export const interactionFilter = z
   .strictObject({
     id: uuid.optional(),

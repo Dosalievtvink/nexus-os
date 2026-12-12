@@ -31,7 +31,16 @@
   font: 500 16px var(--mono);
   margin-top: 9px;
 }
-.deviceStatus p {
+.deviceProbe small {
+  display: block;
+  margin-top: 5px;
+}
+.deviceProbe {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
   grid-column: 1/-1;
   padding-top: 14px;
   border-top: 1px solid var(--line);

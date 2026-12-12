@@ -22,12 +22,13 @@ import { eventNames, type Dashboard } from '@nexus/core'
 import {
   capabilityNames,
   type Device,
+  type CommandStatus,
   type DeviceCommand,
   type DevicePage,
   type DeviceReceipt,
 } from '@nexus/core/devices'
 import { DeviceEditor, type DeviceEditorState } from './device-editor'
-import { api } from './api'
+import { api, Failure } from './api'
 import { useRecords } from './use-records'
 
 type Props = { data: Dashboard; reload: () => Promise<void>; offline: boolean }
@@ -39,7 +40,7 @@ const detail = (id: string, project?: Project) =>
 const linked = (d: Device, id: string) => d.projects.some((p) => p.id === id && !p.hidden)
 const hidden = (d: Device) => d.projects.length > 0 && d.projects.every((p) => p.hidden || p.archived)
 const sector = (d: Device) => (d.archived_at ? 'archive' : hidden(d) ? 'hidden' : 'active')
-const connection = { unknown: 'Нет данных', online: 'В сети', offline: 'Нет связи' }
+const connection = { unknown: 'Нет данных', online: 'В сети', offline: 'Отключено', stale: 'Данные устарели' }
 function Chip() {
   return (
     <span className="symbolTile device" aria-hidden>
@@ -193,12 +194,85 @@ function Links({ d, projects, project, disabled, run }: Controls & { d: Device; 
     </section>
   )
 }
+function Diagnostic({
+  d,
+  disabled,
+  refresh,
+}: {
+  d: Device
+  disabled: boolean
+  refresh: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const key = useRef<string | null>(null)
+  const canPing = d.allowed.includes('command') && d.allowed.includes('ack') && !d.archived_at
+  const last = d.last_command
+  const waiting = last && ['queued', 'published', 'accepted'].includes(last.status)
+  async function ping() {
+    if (busy || disabled || waiting || !canPing) return
+    setBusy(true)
+    fail('')
+    key.current ??= crypto.randomUUID()
+    try {
+      await api<CommandStatus>('commands', 'POST', {
+        type: 'device.ping',
+        request_id: key.current,
+        deviceId: d.id,
+      })
+      key.current = null
+      await refresh()
+    } catch (e) {
+      if (e instanceof Failure && e.code !== 'NETWORK' && e.code !== 'UNAVAILABLE') key.current = null
+      fail(e instanceof Error ? e.message : 'Не удалось отправить запрос')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="deviceProbe">
+      <div>
+        <span className={d.gateway_online ? 'success' : 'muted'}>
+          IoT Gateway · {d.gateway_online ? 'подключён' : 'нет подтверждённой связи'}
+        </span>
+        {d.measured_at && (
+          <small>Замер · {new Date(d.measured_at).toLocaleString('ru-RU', { timeZone: 'UTC' })} UTC</small>
+        )}
+        {last && (
+          <small role="status">
+            <Link href={'/core/interactions?correlationId=' + last.commandId}>
+              {eventNames['device.command.' + last.status]} · попыток {last.attempts}{' '}
+              <ArrowUpRight size={13} />
+            </Link>
+          </small>
+        )}
+        {canPing && !d.gateway_online && !waiting && <small>Запрос может ждать подключения до 30 с</small>}
+        {error && (
+          <div role="alert" className="error">
+            {error}
+          </div>
+        )}
+      </div>
+      {canPing && (
+        <button className="ghost" disabled={disabled || busy || !!waiting} onClick={() => void ping()}>
+          {waiting || busy ? 'Проверка…' : 'Проверить связь'}
+        </button>
+      )}
+    </div>
+  )
+}
 function Details({
   d,
   data,
   edit,
+  refresh,
   ...controls
-}: Controls & { d: Device; data: Dashboard; edit: (editor: DeviceEditorState) => void }) {
+}: Controls & {
+  d: Device
+  data: Dashboard
+  refresh: () => Promise<void>
+  edit: (editor: DeviceEditorState) => void
+}) {
   const { disabled, run } = controls
   const date = (stamp: string) =>
     new Date(stamp).toLocaleString('ru-RU', { timeZone: data.settings.timezone })
@@ -263,7 +337,7 @@ function Details({
           <small>Время работы</small>
           <strong>{d.uptime_seconds === null ? '—' : d.uptime_seconds + ' с'}</strong>
         </div>
-        <p className="muted">IoT Gateway не подключён. Обмен с оборудованием недоступен.</p>
+        <Diagnostic {...{ d, disabled, refresh }} />
       </section>
       <div className="directoryGrid">
         <div className="stack">
@@ -275,9 +349,15 @@ function Details({
                 <dd>{d.controller || 'Не указан'}</dd>
               </div>
               <div>
-                <dt>Прошивка</dt>
+                <dt>Прошивка в реестре</dt>
                 <dd>{d.firmware || 'Не указана'}</dd>
               </div>
+              {d.reported_firmware && (
+                <div>
+                  <dt>Версия от устройства</dt>
+                  <dd>{d.reported_firmware}</dd>
+                </div>
+              )}
               <div>
                 <dt>Регистрация</dt>
                 <dd>{date(d.created_at)}</dd>
@@ -425,6 +505,19 @@ function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
   const [editor, edit] = useState<DeviceEditorState>()
   const d = id ? rows?.[0] : undefined
   const disabled = offline || busy || !!readError
+  const polling =
+    !!d &&
+    !d.archived_at &&
+    !disabled &&
+    (d.gateway_online ||
+      (!!d.last_command && ['queued', 'published', 'accepted'].includes(d.last_command.status)))
+  useEffect(() => {
+    if (!polling) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh()
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [polling, refresh])
   const auto = id ? params.get('edit') === '1' : params.get('new') === '1'
   const opened = useRef(false)
   useEffect(() => {
@@ -496,7 +589,7 @@ function DevicePageView({ id, data, reload, offline }: Props & { id: string }) {
           <Registry {...{ rows, project, disabled, run }} />
         </>
       )}
-      {d && <Details {...{ d, data, project, disabled, run, edit }} />}
+      {d && <Details {...{ d, data, project, disabled, run, edit, refresh }} />}
       {editor && rows && (
         <DeviceEditor {...{ editor, data, disabled, execute, close }} projectId={project?.id} />
       )}

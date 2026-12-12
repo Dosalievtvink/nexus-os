@@ -23,6 +23,8 @@
 | POST /contacts, /documents | Команда карточки соответствующего вида | 200 с id, revision и replayed |
 | GET /devices | id либо after, оба необязательны | 200 с items и next. По id доступны история и версии конфигурации |
 | POST /devices | Команда реестра, максимум 4096 байт | 200 с id, revision и replayed |
+| POST /commands | type=device.ping, deviceId, request_id | 202 с записью запроса диагностики |
+| GET /commands | Обязательный id команды | 200 с состоянием запроса |
 | GET /graph, POST /graph | Чтение узлов или изменение позиции и ручной связи | 200 со страницей либо revision и replayed |
 | GET /search, /timeline | Строка поиска либо фильтр хронологии | 200 с items и next |
 | GET /interactions | Фильтры ленты или один id | 200 с items и next, по id возможен 404 |
@@ -114,8 +116,8 @@ POST принимает JSON с action, request_id (UUID v4), kind (contact дл
 
 [Контракт](../packages/core/interactions.ts) доступен владельцу только для чтения. Оба списка возвращают до 30 строк. Для продолжения передать next (UUID последней строки) в after с прежними фильтрами. При next=null список завершён. Неизвестные и повторные параметры дают 400.
 
-- GET /interactions принимает отдельный id либо совместимые entityId, source (projects, inventory, directory, devices или graph), correlationId, q (1–100 символов) и after. Поиск по актуальным названиям, коду и русской подписи действия, типу связи или UUID цепочки. Общая лента идёт от новых событий к старым, цепочка по correlationId в прямом порядке.
-- Поля события — id, timestamp, source, action, status, correlationId, origin, destination и relationshipType. Идентификаторы сторон находятся в origin.id и destination.id. У действия без второй стороны destination и relationshipType равны null. Сейчас регистрируются только сохранённые изменения со статусом success.
+- GET /interactions принимает отдельный id либо совместимые entityId, source (projects, inventory, directory, devices, gateway или graph), correlationId, q (1–100 символов) и after. Поиск по актуальным названиям, коду и русской подписи действия, типу связи или UUID цепочки. Общая лента идёт от новых событий к старым, цепочка по correlationId в прямом порядке.
+- Поля события — id, timestamp, source, action, status, correlationId, origin, destination и relationshipType. Идентификаторы сторон находятся в origin.id и destination.id. У действия без второй стороны destination и relationshipType равны null. Этапы проверки связи имеют общий correlationId = commandId. Ожидающие этапы получают pending, успешный ответ success, ошибки и отмена failed. Остальные сохранённые действия имеют success.
 - GET /relationships требует entityId и принимает after и includeArchived (0 по умолчанию или 1). Обе стороны содержат id, kind, title, archived, project_id для задачи. hidden означает скрытие самой связи, inactive учитывает также архив любой стороны. Выдача по убыванию момента создания связи. Сырые payload и metadata в ответ не входят.
 
 ## Граф и общесистемный поиск
@@ -141,12 +143,19 @@ POST /devices принимает action и уникальный request_id (UUID
 | configure | Требует возможности config. В fields целое heartbeat_seconds (5–3600), report_seconds (null либо 1–86400 при наличии telemetry), timezone из настроек NEXUS. Создаёт следующую локальную версию без отправки |
 | archive, restore | Архив скрывает запись во всех проектах и отзывает разрешения. Восстановление сохраняет версии, возможности и видимость отдельных связей |
 
+## Диагностика связи · III-02
+
+POST /commands разрешает только device.ping с UUID устройства и ключом request_id формата UUID v4. Устройство должно быть вне архива с разрешениями command и ack. Нужен доступ владельца с aal2. Повтор с тем же ключом и устройством возвращает то же задание с текущим статусом. Смена устройства при повторе даёт 409. Не более одного активного задания на устройство, между новыми запросами минимум 5 с, иначе 429. Неподдерживаемая команда или дополнительное поле дают 400.
+
+Ответ содержит commandId, deviceId, createdAt, expiresAt, attempts и status. GET /commands?id=<UUID> даёт 404 для чужого или неизвестного запроса. Статусы queued, published, accepted, completed, failed, rejected, cancelled, expired и timed_out описаны в [MQTT](MQTT.md). Само принятие задания не подтверждает связь.
+
+В GET /dashboard поле gatewayOnline отражает свежесть сигнала процесса. В GET /devices добавлены gateway_online, status_at, heartbeat_seconds, measured_at, reported_firmware и last_command (только для запроса по id, иначе null). Варианты connection — unknown, online, offline и stale. Значения зависят от статуса и давности связи. Ручная версия прошивки хранится отдельно.
+
 ## Планируемые группы (§32)
 
 - II — events. Списки с ограничением размера страницы, непрозрачным курсором по паре времени и UUID, фильтрами в пределах доступного пространства.
-- III–IV — обмен с устройствами, telemetry, commands и displays. Web принимает разрешённую команду с ключом идемпотентности. В транзакции сохраняет намерение и событие. HTTP 202 возвращает commandId и статус queued. Отдельный Gateway забирает задание по ограниченной роли, сверяет срок и права, публикует [MQTT](MQTT.md). Обновление через ACK, UI читает GET /commands/{id}. Результат доставки брокеру не подтверждает исполнение.
+- III–IV — API истории телеметрии, расширение команд, конфигурации и displays. Физические команды потребуют проверки модели, отдельных прав и подтверждения.
 - V–VIII — transactions, integrations, protocols, внешняя доставка уведомлений и memories. Для критических операций хранить ключ, идентификатор владельца, вид действия, отпечаток входа и результат в БД. Тот же ключ с другим входом даёт 409. Лимиты выпуска применять до дорогостоящих действий.
-- Gateway передаёт телеметрию, статусы и подтверждения через выделенные функции приёма с разрешениями только на назначенные устройства. Устройство и браузер не получают доступа к роли Gateway.
 
 ## Внутреннее событие
 

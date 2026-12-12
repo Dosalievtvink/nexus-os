@@ -34,6 +34,7 @@ try {
     'contacts',
     'documents',
     'devices',
+    'commands?id=' + crypto.randomUUID(),
     'interactions',
     'graph',
     'timeline',

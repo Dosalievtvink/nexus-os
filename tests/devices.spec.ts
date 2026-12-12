@@ -33,6 +33,13 @@ test('Devices API validates origin, typed input, permissions, retry and conflict
   expect((await post({ ...policy, confirm: true, allowed: ['command'] })).status()).toBe(400)
   expect((await post({ ...policy, confirm: true })).status()).toBe(200)
   expect((await post({ ...policy, request_id: crypto.randomUUID() })).status()).toBe(409)
+  const ping = { type: 'device.ping', deviceId: id, request_id: crypto.randomUUID() }
+  const enqueue = (data: unknown, origin = baseURL!) =>
+    request.post('/api/v1/commands', { headers: { origin }, data })
+  expect((await enqueue(ping, 'https://example.org')).status()).toBe(403)
+  expect((await enqueue({ ...ping, type: 'unsupported' })).status()).toBe(400)
+  expect((await enqueue({ ...ping, payload: {} })).status()).toBe(400)
+  expect((await enqueue(ping)).status()).toBe(403)
   const result = await request.get(endpoint + '?id=' + id)
   expect(result.headers()['cache-control']).toContain('no-store')
   expect((await result.json()).items[0]).toMatchObject({
@@ -42,6 +49,27 @@ test('Devices API validates origin, typed input, permissions, retry and conflict
     allowed: ['status'],
     config_version: null,
   })
+  const both = ['ack', 'command']
+  expect(
+    (
+      await post({
+        ...policy,
+        revision: 2,
+        request_id: crypto.randomUUID(),
+        confirm: true,
+        capabilities: both,
+        allowed: both,
+      })
+    ).status(),
+  ).toBe(200)
+  const queued = await enqueue(ping)
+  expect(queued.status()).toBe(202)
+  const { commandId } = await queued.json()
+  expect((await (await enqueue(ping)).json()).commandId).toBe(commandId)
+  const state = await request.get('/api/v1/commands?id=' + commandId)
+  expect(await state.json()).toMatchObject({ status: 'queued', attempts: 0, deviceId: id })
+  expect((await request.get('/api/v1/commands?id=' + crypto.randomUUID())).status()).toBe(404)
+  expect((await request.get('/api/v1/commands?id=' + commandId + '&id=' + commandId)).status()).toBe(400)
 })
 
 test('Engineering Lab registers a device, configures versions, survives reload and revokes access', async ({
@@ -95,15 +123,17 @@ test('Engineering Lab registers a device, configures versions, survives reload a
   await fits()
   const grant = dialog.getByLabel('Разрешить · Телеметрия')
   await expect(grant).toBeDisabled()
-  for (const cap of ['Телеметрия', 'Конфигурация', 'Состояние связи'])
+  for (const cap of ['Телеметрия', 'Конфигурация', 'Состояние связи', 'Команды', 'Подтверждения'])
     await dialog.getByLabel('Есть · ' + cap).check()
   await grant.check()
+  await dialog.getByLabel('Разрешить · Команды').check()
+  await dialog.getByLabel('Разрешить · Подтверждения').check()
   page.once('dialog', (d) => d.dismiss())
   await button('Сохранить').click()
   await expect(dialog).toBeVisible()
   page.once('dialog', (d) => d.accept())
   await button('Сохранить').click()
-  await expect(page.getByText('Разрешено', { exact: true })).toBeVisible()
+  await expect(page.getByText('Разрешено', { exact: true })).toHaveCount(3)
   await button('Новая версия').click()
   await dialog.getByLabel('Интервал телеметрии, с').fill('15')
   await button('Сохранить версию').click()
@@ -135,9 +165,12 @@ test('Engineering Lab registers a device, configures versions, survives reload a
   await page.locator('.directoryProjects a').filter({ hasText: project.name }).click()
   await page.getByRole('link', { name, exact: true }).click()
   await expect(button('Скрыть связь')).toBeVisible()
+  await button('Проверить связь').click()
+  await expect(page.locator('.deviceProbe')).toContainText('в очереди')
   page.once('dialog', (d) => d.accept())
   await button('В архив').click()
   await expect(button('Восстановить')).toBeVisible()
+  await expect(page.locator('.deviceProbe')).toContainText('Проверка отменена')
   await button('Восстановить').click()
   await expect(button('Настроить права')).toBeVisible()
   await expect(page.getByText('Разрешено', { exact: true })).toHaveCount(0)

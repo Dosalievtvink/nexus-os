@@ -172,6 +172,82 @@ async function checkCardRace(admin, a, b, db, project_id) {
     'PostgreSQL · project hide won, stale shared card edit blocked, fresh edit preserved hidden link.',
   )
 }
+// A dedicated login on this throwaway cluster only.
+async function checkGateway(admin, db, version) {
+  const gatewayPassword = randomBytes(32).toString('hex')
+  await admin.query("create role local_gateway login password '" + gatewayPassword + "'")
+  await admin.query(`grant usage on schema nexus_link to local_gateway;
+    grant execute on function nexus_link.poll(boolean), nexus_link.claim(), nexus_link.published(uuid),
+      nexus_link.receive(text,jsonb) to local_gateway;`)
+  const worker = new Client({
+    host,
+    port,
+    user: 'local_gateway',
+    password: gatewayPassword,
+    database: 'postgres',
+    ssl: false,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 10000,
+  })
+  await worker.connect()
+  clients.push(worker)
+  await assert.rejects(worker.query('select nexus_link.poll(true)'), { code: '42501' })
+  await admin.query(
+    "insert into nexus_link.bindings select 'local_gateway', id from public.workspaces where owner_id=$1",
+    [owner],
+  )
+  await assert.rejects(worker.query('select * from public.devices'), { code: '42501' })
+  const { id } = await queryLab(db, {
+    devices: 'write',
+    command: {
+      action: 'create',
+      request_id: randomUUID(),
+      project_id: null,
+      fields: { name: 'Test node', url: null, controller: '', firmware: '' },
+    },
+  })
+  const allowed = ['status', 'ack', 'command']
+  await queryLab(db, {
+    devices: 'write',
+    command: {
+      action: 'policy',
+      request_id: randomUUID(),
+      id,
+      revision: 1,
+      confirm: true,
+      capabilities: allowed,
+      allowed,
+    },
+  })
+  const routes = (await worker.query('select nexus_link.poll(true) routes')).rows[0].routes
+  assert.deepEqual(
+    routes.map((r) => r.channel),
+    ['ack', 'status'],
+  )
+  const command = await queryLab(db, {
+    commands: 'ping',
+    command: { deviceId: id, request_id: randomUUID(), type: 'device.ping' },
+  })
+  const job = (await worker.query('select nexus_link.claim() job')).rows[0].job
+  assert.equal(job.commandId, command.commandId)
+  await worker.query('select nexus_link.published($1)', [job.commandId])
+  await worker.query("select nexus_link.receive('ack',$1::jsonb)", [
+    {
+      schemaVersion: 1,
+      deviceId: id,
+      commandId: job.commandId,
+      messageId: randomUUID(),
+      timestamp: new Date().toISOString(),
+      status: 'completed',
+    },
+  ])
+  assert.equal((await queryLab(db, { commands: 'read', id: job.commandId })).status, 'completed')
+  await admin.query('delete from nexus_link.bindings where principal=$1', ['local_gateway'])
+  await assert.rejects(worker.query('select nexus_link.poll(true)'), { code: '42501' })
+  console.log(
+    'PostgreSQL ' + version + ' · separate Gateway login, RPC-only access, delivery, ACK and revocation OK.',
+  )
+}
 async function check() {
   const admin = await connect()
   const info = (
@@ -183,6 +259,7 @@ async function check() {
   const db = adapter(admin)
   await migrateLab(db, root)
   await provision(db, root, owner)
+  if (process.argv.includes('--gateway')) return checkGateway(admin, db, info.version)
   const data = await queryLab(db)
   const component_id = data.components[0].id
   const added = await queryLab(db, {

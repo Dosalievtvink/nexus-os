@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { deviceFilter, deviceWrite } from '@nexus/core/devices'
+import { commandFilter, pingRequest, deviceFilter, deviceWrite } from '@nexus/core/devices'
 import { cardFilter, cardWrite } from '@nexus/core/directory'
 import { exploreRead, graphWrite } from '@nexus/core/graph'
 import { interactionFilter, relationFilter } from '@nexus/core/interactions'
@@ -112,6 +112,13 @@ async function handle(request: NextRequest, context: Context) {
       if (!parsed.success) throw new ApiError('INVALID')
       return reply(await readOrWrite(request, parsed.data))
     }
+    if (action === 'GET commands') {
+      limit('read', 180)
+      const params = request.nextUrl.searchParams
+      const query = commandFilter.safeParse(Object.fromEntries(params))
+      if (!query.success || params.size !== 1) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { commands: 'read', id: query.data.id }))
+    }
     if (action === 'GET devices') {
       limit('read', 180)
       const params = request.nextUrl.searchParams
@@ -120,6 +127,12 @@ async function handle(request: NextRequest, context: Context) {
       return reply(await readOrWrite(request, { devices: 'read', query: query.data }))
     }
     if (request.method !== 'GET') checkOrigin(request)
+    if (action === 'POST commands') {
+      limit('write', 60)
+      const parsed = pingRequest.safeParse(await body(request))
+      if (!parsed.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { commands: 'ping', command: parsed.data }), 202)
+    }
     if (action === 'POST devices') {
       limit('write', 60)
       const command = deviceWrite.safeParse(await body(request, 4096))

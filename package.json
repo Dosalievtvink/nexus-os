@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev": "npm run dev -w @nexus/web",
+    "gateway": "node apps/iot-gateway/main.ts",
     "dev:local": "node scripts/local.mjs",
     "typecheck": "npm run typecheck -w @nexus/web && tsc -p tests/tsconfig.json",
     "lab:check-backup": "node scripts/check-backup.mjs",
@@ -20,6 +21,7 @@
     "check:memory": "node --test tests/memory.test.mjs",
     "test": "node --test tests/*.test.*",
     "test:e2e": "node scripts/e2e.mjs",
+    "test:gateway:pg": "node scripts/check-inventory.mjs --gateway",
     "test:inventory:pg": "node scripts/check-inventory.mjs",
     "test:locked": "node scripts/locked.mjs",
     "progress": "node scripts/progress.mjs"

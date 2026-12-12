@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { deviceSchema, deviceReceipt } from '@nexus/core/devices'
+import { commandSchema, deviceSchema, deviceReceipt } from '@nexus/core/devices'
 import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
@@ -86,6 +86,17 @@ async function remote(token: string, edit?: Operation) {
   }
   if (edit && 'stream' in edit) {
     const result = await db.rpc('activity_page', { stream: edit.stream, filters: activityFilters(edit) })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
+  if (edit && 'commands' in edit) {
+    const result =
+      edit.commands === 'read'
+        ? await db.rpc('command_page', { selected: edit.id })
+        : await db.rpc('enqueue_ping', {
+            target: edit.command.deviceId,
+            request_key: edit.command.request_id,
+          })
     if (result.error) throw new ApiError('UNAVAILABLE')
     return result.data
   }
@@ -208,6 +219,14 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
         : relationshipSchema.array().parse(data)
     if (edit.stream === 'interactions' && edit.query.id && !items.length) throw new ApiError('MISSING')
     return { items: items.slice(0, 30), next: items.length > 30 ? items[29].id : null }
+  }
+  if (edit && 'commands' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    const failure = z
+      .object({ error: z.enum(['INVALID', 'MISSING', 'DENIED', 'KEY_REUSED', 'LIMIT']) })
+      .safeParse(data)
+    if (failure.success) throw new ApiError(failure.data.error)
+    return commandSchema.parse(data)
   }
   if (edit && 'devices' in edit) {
     if (!data) throw new ApiError('DENIED')

@@ -64,6 +64,28 @@ export const deviceFilter = z
   .refine((q) => !(q.id && q.after))
 export const deviceReceipt = z.strictObject({ id, revision, replayed: z.boolean() })
 const timestamp = z.iso.datetime({ offset: true })
+export const pingRequest = z.strictObject({ type: z.literal('device.ping'), deviceId: id, request_id })
+export const commandFilter = z.strictObject({ id })
+export const commandSchema = z.strictObject({
+  commandId: id,
+  deviceId: id,
+  createdAt: timestamp,
+  expiresAt: timestamp,
+  attempts: z.int().min(0).max(3),
+  status: z.enum([
+    'queued',
+    'published',
+    'accepted',
+    'completed',
+    'failed',
+    'rejected',
+    'cancelled',
+    'expired',
+    'timed_out',
+  ]),
+})
+export type PingRequest = z.infer<typeof pingRequest>
+export type CommandStatus = z.infer<typeof commandSchema>
 export const deviceSchema = z.strictObject({
   id,
   revision,
@@ -72,7 +94,13 @@ export const deviceSchema = z.strictObject({
   created_at: timestamp,
   updated_at: timestamp,
   archived_at: timestamp.nullable(),
-  connection: z.enum(['unknown', 'online', 'offline']),
+  connection: z.enum(['unknown', 'online', 'offline', 'stale']),
+  gateway_online: z.boolean(),
+  status_at: timestamp.nullable(),
+  measured_at: timestamp.nullable(),
+  reported_firmware: z.string().nullable(),
+  heartbeat_seconds: z.int().positive().nullable(),
+  last_command: commandSchema.nullable(),
   last_seen_at: timestamp.nullable(),
   rssi: z.int().nullable(),
   uptime_seconds: z.int().nonnegative().nullable(),
@@ -92,5 +120,7 @@ type NoKey<T> = T extends unknown ? Omit<T, 'request_id'> : never
 export type DeviceCommand = NoKey<DeviceWrite>
 export type DeviceReceipt = z.infer<typeof deviceReceipt>
 export type DeviceOperation =
+  | { commands: 'read'; id: string }
+  | { commands: 'ping'; command: PingRequest }
   | { devices: 'read'; query: z.infer<typeof deviceFilter> }
   | { devices: 'write'; command: DeviceWrite }

@@ -95,9 +95,9 @@ function Connections({ data, status }: { data: Dashboard; status: Status }) {
       {['IoT Gateway', 'E.D.I.T.H.'].map((s) => (
         <div key={s} className="service">
           <span>{s}</span>
-          <small>
+          <small className={s === 'IoT Gateway' && data.gatewayOnline ? 'success' : undefined}>
             <i />
-            Не подключено
+            {s === 'IoT Gateway' && data.gatewayOnline ? 'Подключено' : 'Не подключено'}
           </small>
         </div>
       ))}
