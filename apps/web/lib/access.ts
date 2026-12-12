@@ -32,7 +32,7 @@ export const errors = {
   CONFLICT: [409, 'Настройки уже изменились. Обновите данные и повторите правку.'],
   LIMIT: [429, 'Слишком много запросов. Повторите через минуту.'],
   ENROLLED: [409, 'Второй фактор уже настроен. Используйте обычный вход.'],
-  SETUP_EXPIRED: [410, 'Настройка истекла. Начните снова с паролем без кода письма.'],
+  SETUP_EXPIRED: [410, 'Время настройки истекло. Введите сохранённый пароль, чтобы получить новый QR-код.'],
   PASSWORD: [400, 'Не удалось задать пароль. Проверьте требования Supabase к паролю.'],
   CONFIG: [503, 'Подключение к Supabase не настроено.'],
   UNAVAILABLE: [503, 'Не удалось связаться с сервисом. Повторите позже.'],
@@ -362,7 +362,7 @@ const setupInput = z.discriminatedUnion('step', [
   z.strictObject({ step: z.literal('verify'), ticket: z.uuidv4(), code: loginSchema.shape.code }),
 ])
 
-// One owner, one development process. The invitation session never leaves the server.
+// One owner, one dev process. Keep the SDK session server-side after the email callback.
 type Enrollment = { db: ReturnType<typeof client>; factorId: string; ticket: string; expires: number }
 let pending: Enrollment | undefined
 export async function setupOwner(request: NextRequest, input: unknown) {

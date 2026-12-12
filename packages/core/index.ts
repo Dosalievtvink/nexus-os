@@ -117,6 +117,27 @@ export const loginSchema = z.strictObject({
   code: z.string().regex(/^\d{6}$/),
 })
 
+// Parsing a callback only selects the first-run UI. Supabase and the server verify the owner.
+export function setupLink(url: URL) {
+  const fragment = new URLSearchParams(url.hash.slice(1))
+  const kind = fragment.get('type')
+  const access_token = fragment.get('access_token')
+  const refresh_token = fragment.get('refresh_token')
+  if (
+    url.origin !== 'http://127.0.0.1:3000' ||
+    url.pathname !== '/setup' ||
+    url.searchParams.has('error') ||
+    url.searchParams.has('error_code') ||
+    fragment.has('error') ||
+    fragment.has('error_code') ||
+    (kind !== 'invite' && kind !== 'recovery') ||
+    !access_token ||
+    !refresh_token
+  )
+    return null
+  return { kind, session: { access_token, refresh_token } }
+}
+
 export type Preferences = z.infer<typeof settingsSchema>
 export type Snapshot = z.infer<typeof snapshotSchema>
 export type Login = z.infer<typeof loginSchema>

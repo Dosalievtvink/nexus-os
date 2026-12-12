@@ -1,31 +1,24 @@
 'use client'
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { setupLink } from '@nexus/core'
 import { api, Failure } from '@/components/api'
 import { Mark } from '@/components/mark'
 
 type Enrollment = { ticket: string; qr: string }
 
 export default function Setup() {
-  const [invite, receive] = useState<{ access_token: string; refresh_token: string }>()
+  const [link, receive] = useState<ReturnType<typeof setupLink>>()
+  const invite = link?.session
   const [pending, setPending] = useState<Enrollment>()
   const [done, finish] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   useEffect(() => {
-    if (!location.hash) return
-    const fragment = new URLSearchParams(location.hash.slice(1))
-    history.replaceState(null, '', location.pathname)
-    const access_token = fragment.get('access_token')
-    const refresh_token = fragment.get('refresh_token')
-    if (
-      location.origin === 'http://127.0.0.1:3000' &&
-      fragment.get('type') === 'invite' &&
-      access_token &&
-      refresh_token
-    )
-      receive({ access_token, refresh_token })
-    else fail('Ссылка недействительна или истекла. Откройте действующее приглашение на этом компьютере.')
+    if (!location.hash && !location.search) return
+    const callback = setupLink(new URL(location.href))
+    history.replaceState(history.state, '', location.pathname)
+    receive(callback)
   }, [])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -40,7 +33,8 @@ export default function Setup() {
         setPending(undefined)
         finish(true)
       } else {
-        if (field('password') !== field('repeat')) throw new Error('Пароли не совпадают.')
+        if (link === null) return
+        if (invite && field('password') !== field('repeat')) throw new Error('Пароли не совпадают.')
         if (new TextEncoder().encode(field('password')).length > 72)
           throw new Error('Пароль превышает 72 байта. Используйте более короткую фразу.')
         const enrollment = await api<Enrollment>('setup', 'POST', {
@@ -59,7 +53,7 @@ export default function Setup() {
         e instanceof Failure && e.code === 'AUTH'
           ? pending
             ? 'Проверьте код из приложения.'
-            : 'Проверьте адрес почты и срок действия приглашения. Если пароль уже задан, откройте /setup и введите его.'
+            : 'Проверьте адрес почты. Если ссылка уже использована, откройте новое письмо восстановления. Если пароль уже сохранён, войдите с ним через /setup.'
           : e instanceof Error
             ? e.message
             : 'Не удалось завершить настройку',
@@ -77,9 +71,22 @@ export default function Setup() {
             <h1>Владелец подтверждён</h1>
             <p>Проверка NEXUS CORE прошла. Войдите с паролем и следующим кодом из приложения.</p>
           </>
+        ) : link === null ? (
+          <>
+            <h1>Ссылка недействительна</h1>
+            <p role="alert">
+              Откройте последнее письмо Supabase о восстановлении пароля на этом компьютере. Ранее
+              использованное приглашение больше не действует.
+            </p>
+            <button className="ghost" onClick={() => receive(undefined)}>
+              Пароль уже задан
+            </button>
+          </>
         ) : (
-          <form className="stack" onSubmit={submit}>
-            <h1>{pending ? 'Второй фактор' : 'Первый вход'}</h1>
+          <form className="stack" method="post" onSubmit={submit}>
+            <h1>
+              {pending ? 'Второй фактор' : link?.kind === 'recovery' ? 'Задайте новый пароль' : 'Первый вход'}
+            </h1>
             {pending ? (
               <div className="stack" key="verify">
                 <p>
@@ -114,8 +121,8 @@ export default function Setup() {
               <div className="stack" key="enroll">
                 <p className="muted">
                   {invite
-                    ? 'Приглашение получено. Укажите адрес из письма и задайте пароль.'
-                    : 'Для первого входа откройте ссылку из письма Supabase на этом компьютере. Если пароль уже задан, введите его, чтобы продолжить настройку.'}
+                    ? 'Укажите почту, на которую пришло письмо. После сохранения пароля появится QR-код для Google Authenticator. Не обновляйте страницу.'
+                    : 'Если пароль ещё не задан, откройте новую ссылку из письма Supabase на этом ПК. Если пароль сохранён, введите его для настройки аутентификатора.'}
                 </p>
                 <label>
                   Почта владельца
@@ -129,13 +136,15 @@ export default function Setup() {
                     minLength={12}
                     maxLength={128}
                     required
-                    autoComplete="new-password"
+                    autoComplete={invite ? 'new-password' : 'current-password'}
                   />
                 </label>
-                <label>
-                  Повторите пароль
-                  <input name="repeat" type="password" required autoComplete="new-password" />
-                </label>
+                {invite && (
+                  <label>
+                    Повторите пароль
+                    <input name="repeat" type="password" required autoComplete="new-password" />
+                  </label>
+                )}
               </div>
             )}
             {error && (
@@ -144,7 +153,13 @@ export default function Setup() {
               </p>
             )}
             <button className="primary" disabled={busy}>
-              {busy ? 'Проверка…' : pending ? 'Подтвердить' : 'Настроить второй фактор'}
+              {busy
+                ? 'Проверка…'
+                : pending
+                  ? 'Подтвердить'
+                  : invite
+                    ? 'Сохранить пароль и показать QR-код'
+                    : 'Настроить второй фактор'}
             </button>
           </form>
         )}

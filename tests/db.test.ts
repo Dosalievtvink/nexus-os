@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createLab, provision, queryLab, owner } from '../apps/web/lib/lab.ts'
 import {
+  setupLink,
   snapshotSchema,
   settingsSchema,
   layoutChangeSchema,
@@ -21,6 +22,23 @@ after(async () => {
   await db?.close()
 })
 const snapshot = async () => snapshotSchema.parse(await queryLab(db))
+
+test('First setup accepts only local invitation and recovery callbacks before owner verification', () => {
+  const base = 'http://127.0.0.1:3000/setup'
+  const fragment = '#access_token=fixture&refresh_token=fixture&type='
+  for (const kind of ['invite', 'recovery']) {
+    assert.equal(setupLink(new URL(base + fragment + kind))?.kind, kind)
+  }
+  for (const invalid of [
+    base + '#error_code=otp_expired',
+    base + '?error=access_denied' + fragment + 'invite',
+    base + fragment + 'recovery&error=access_denied',
+    base + '#type=recovery&access_token=fixture',
+    base + fragment + 'signup',
+    'https://example.org/setup' + fragment + 'recovery',
+  ])
+    assert.equal(setupLink(new URL(invalid)), null)
+})
 
 test('Initial import is idempotent with no invented statuses or quantities', async () => {
   await provision(db, root, owner)
