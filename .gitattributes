@@ -1,0 +1,4 @@
+* text=auto eol=lf
+docs/MASTER_SPEC.md -text
+*.png binary
+*.woff2 binary
