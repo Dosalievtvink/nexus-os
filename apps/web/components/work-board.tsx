@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronRight, Flag, Milestone as MilestoneIcon, Plus } from 'lucide-react'
 import { stages, priorities, type Project, type Stage, type Task, type Priority } from '@nexus/core/projects'
 import type { Controls } from './work-editor'
@@ -42,6 +42,10 @@ export function Board({
   controls: Controls
   global?: boolean
 }) {
+  useEffect(() => {
+    const target = window.location.hash.slice(1)
+    if (target.startsWith('task-')) document.getElementById(target)?.scrollIntoView({ block: 'center' })
+  }, [])
   const [filter, setFilter] = useState('')
   const [q, setQ] = useState('')
   const [drag, setDrag] = useState<{ p: Project; task: Task }>()
@@ -135,6 +139,7 @@ export function Board({
                 return (
                   <article
                     key={task.id}
+                    id={'task-' + task.id}
                     className="taskCard"
                     draggable={!controls.disabled && !p.archived_at}
                     onDragStart={(e) => {

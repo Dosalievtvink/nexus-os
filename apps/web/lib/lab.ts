@@ -4,6 +4,7 @@ import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Operation } from '@nexus/core'
+import { activityFilters } from '@nexus/core/interactions'
 
 export const owner = '00000000-0000-4000-8000-000000000001'
 const baseline = '202612120001_foundation.sql'
@@ -119,6 +120,13 @@ export async function queryLab(db: PGlite, edit?: Operation, id = owner, aal = '
         'select public.foundation_snapshot() as snapshot',
       )
       return rows[0].snapshot
+    }
+    if ('stream' in edit) {
+      const { rows } = await tx.query<{ result: unknown }>(
+        'select public.activity_page($1,$2::jsonb) as result',
+        [edit.stream, JSON.stringify(activityFilters(edit))],
+      )
+      return rows[0].result
     }
     if ('directory' in edit) {
       const { rows } =

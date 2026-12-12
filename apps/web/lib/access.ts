@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { cardSchema, cardResult } from '@nexus/core/directory'
+import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
 import { z } from 'zod'
 import { settingsSchema, snapshotSchema, notificationSchema, type Login, type Operation } from '@nexus/core'
 import type { NextRequest } from 'next/server'
@@ -70,6 +71,11 @@ async function remote(token: string, edit?: Operation) {
   const { data, error } = await db.auth.getUser(token)
   if (error || !data.user) throw new ApiError(error?.status && error.status >= 500 ? 'UNAVAILABLE' : 'AUTH')
   if (data.user.id !== configuration().NEXUS_OWNER_ID) throw new ApiError('DENIED')
+  if (edit && 'stream' in edit) {
+    const result = await db.rpc('activity_page', { stream: edit.stream, filters: activityFilters(edit) })
+    if (result.error) throw new ApiError('UNAVAILABLE')
+    return result.data
+  }
   if (edit && 'directory' in edit) {
     const result =
       edit.directory === 'read'
@@ -151,6 +157,15 @@ export async function readOrWrite(request: NextRequest, edit?: Operation) {
     const jwt = request.cookies.get(cookieName)?.value
     if (!jwt) throw new ApiError('AUTH')
     data = await remote(jwt, edit)
+  }
+  if (edit && 'stream' in edit) {
+    if (!data) throw new ApiError('DENIED')
+    const items =
+      edit.stream === 'interactions'
+        ? interactionSchema.array().parse(data)
+        : relationshipSchema.array().parse(data)
+    if (edit.stream === 'interactions' && edit.query.id && !items.length) throw new ApiError('MISSING')
+    return { items: items.slice(0, 30), next: items.length > 30 ? items[29].id : null }
   }
   if (edit && 'directory' in edit) {
     if (!data) throw new ApiError('DENIED')

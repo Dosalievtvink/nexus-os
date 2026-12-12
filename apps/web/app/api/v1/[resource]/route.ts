@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { cardFilter, cardWrite } from '@nexus/core/directory'
+import { interactionFilter, relationFilter } from '@nexus/core/interactions'
 import { inventoryWrite, inventoryFilter } from '@nexus/core/arsenal'
 import { projectWriteSchema, taskWriteSchema, workFilter } from '@nexus/core/projects'
 import {
@@ -81,6 +82,20 @@ async function handle(request: NextRequest, context: Context) {
     if (action === 'GET dashboard') {
       limit('read', 180)
       return reply(await readOrWrite(request))
+    }
+    if (request.method === 'GET' && (resource === 'interactions' || resource === 'relationships')) {
+      limit('read', 180)
+      const params = request.nextUrl.searchParams
+      if (new Set(params.keys()).size !== params.size) throw new ApiError('INVALID')
+      const query = Object.fromEntries(params)
+      if (resource === 'interactions') {
+        const input = interactionFilter.safeParse(query)
+        if (!input.success) throw new ApiError('INVALID')
+        return reply(await readOrWrite(request, { stream: resource, query: input.data }))
+      }
+      const input = relationFilter.safeParse(query)
+      if (!input.success) throw new ApiError('INVALID')
+      return reply(await readOrWrite(request, { stream: resource, query: input.data }))
     }
     if (action === 'GET notifications') {
       limit('read', 180)

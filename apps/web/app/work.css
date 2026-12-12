@@ -1,3 +1,7 @@
+.taskCard:target {
+  outline: 1px solid var(--accent);
+  scroll-margin-block: 92px;
+}
 .workRoot,
 .workRoot .stack {
   grid-template-columns: minmax(0, 1fr);

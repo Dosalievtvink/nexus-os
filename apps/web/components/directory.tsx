@@ -303,7 +303,12 @@ function Details({ card: c, data }: { card: Card; data: Dashboard }) {
         {c.notes && <p className="cardNotes">{c.notes}</p>}
       </section>
       <section className="card">
-        <h2>История</h2>
+        <div className="row">
+          <h2>История</h2>
+          <Link className="action" href={'/core/interactions?entityId=' + c.id}>
+            Взаимодействия <ArrowUpRight size={15} />
+          </Link>
+        </div>
         {!c.activity.length && <p className="muted">Событий пока нет</p>}
         {c.activity.map((e) => (
           <div className="historyEntry" key={e.id}>

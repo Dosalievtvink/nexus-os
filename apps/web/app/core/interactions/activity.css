@@ -1,0 +1,169 @@
+.flowList {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.flowEntry + .flowEntry {
+  border-top: 1px solid var(--line);
+}
+.flowEntry summary {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  cursor: pointer;
+  list-style: none;
+}
+.flowEntry summary::-webkit-details-marker {
+  display: none;
+}
+.flowEntry summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.flowEntry summary:hover,
+.flowEntry[open] {
+  background: var(--panel);
+}
+.flowEntry summary > svg {
+  color: var(--muted);
+}
+.flowEntry[open] summary > svg {
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+.flowInfo,
+.flowTime,
+.flowObject {
+  display: grid;
+  gap: 5px;
+}
+.flowInfo strong {
+  font-weight: 550;
+  font-size: 15px;
+}
+.flowInfo > span {
+  color: #a9bbce;
+  font-size: 13px;
+}
+.flowInfo svg,
+.flowDirection svg {
+  color: var(--accent);
+}
+.flowTime {
+  font-size: 12px;
+  text-align: right;
+  color: #aec1d6;
+}
+.flowTime time,
+.flowMeta code {
+  font: 11px var(--mono);
+  color: #91a6be;
+}
+.flowIcon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #0a2627;
+}
+.flowIcon.edge {
+  color: var(--accent);
+  background: #102437;
+}
+.flowIcon.pending {
+  color: var(--warn);
+}
+.flowIcon.failed {
+  color: var(--danger);
+}
+.flowBody {
+  padding: 0 22px 20px 74px;
+}
+.flowBody > small {
+  display: block;
+  font: 11px/1.7 var(--mono);
+}
+.flowPair,
+.flowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.flowPair {
+  padding: 14px 16px 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.flowObject {
+  flex: 1 1 140px;
+}
+.flowMeta {
+  padding: 8px 0;
+  font-size: 12px;
+  min-height: 48px;
+}
+.flowDirection {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: #afc4db;
+  font-size: 12px;
+}
+.flowRoot .ghost,
+.flowRoot .action {
+  min-height: 44px;
+}
+.flowRoot .empty .action {
+  display: flex;
+  justify-content: center;
+}
+.flowRoot .workSearch {
+  flex-basis: 300px;
+}
+.flowRoot .workToolbar select {
+  flex: 1 1 195px;
+}
+@media (max-width: 760px) {
+  .flowEntry summary {
+    grid-template-columns: 30px minmax(0, 1fr) 16px;
+    padding: 16px 12px;
+    gap: 8px 10px;
+  }
+  .flowIcon {
+    width: 30px;
+    height: 30px;
+  }
+  .flowTime {
+    grid-row: 2;
+    grid-column: 2/-1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    text-align: left;
+  }
+  .flowBody {
+    padding: 0 14px 16px;
+  }
+  .flowObject {
+    flex-basis: 100%;
+  }
+  .flowDirection {
+    display: flex;
+    gap: 10px;
+  }
+  .flowDirection svg {
+    transform: rotate(90deg);
+  }
+  .flowRoot .workSearch {
+    flex-basis: 100%;
+  }
+  .flowRoot .workToolbar select {
+    flex-basis: 185px;
+  }
+}

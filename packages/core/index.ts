@@ -90,6 +90,7 @@ export type Operation =
   | import('@nexus/core/projects').ProjectOperation
   | import('@nexus/core/arsenal').InventoryOperation
   | import('@nexus/core/directory').CardOperation
+  | import('@nexus/core/interactions').ActivityOperation
 export type InboxPage = { items: NotificationItem[]; next: string | null }
 
 export const snapshotSchema = z.object({
@@ -197,6 +198,13 @@ export const modules = [
     routes: ['/catalog'],
     widgets: ['catalog'],
     commands: [{ label: 'Найти оборудование', href: '/catalog?view=equipment' }],
+  },
+  {
+    ...ownerModule,
+    id: 'interactions',
+    name: 'Взаимодействия',
+    description: 'Interaction Engine · история объектов и связи',
+    routes: ['/core/interactions'],
   },
   {
     ...ownerModule,

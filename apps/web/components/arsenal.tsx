@@ -375,7 +375,9 @@ function Detail({ row: r, controls, data }: { row: StockModel; controls: Control
           <section className="card">
             <div className="row">
               <h2>История</h2>
-              <small>До 50 событий</small>
+              <Link className="action" href={'/core/interactions?entityId=' + r.id}>
+                Взаимодействия <ArrowUpRight size={15} />
+              </Link>
             </div>
             {!r.history.length && <p className="empty">Изменений ещё нет</p>}
             {r.history.map((e) => (

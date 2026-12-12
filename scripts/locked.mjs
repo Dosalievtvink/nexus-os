@@ -33,11 +33,11 @@ try {
     'components',
     'contacts',
     'documents',
+    'interactions',
+    'relationships?entityId=' + crypto.randomUUID(),
   ]) {
     const result = await fetch(base + resource, {
-      method: ['notifications', 'projects', 'tasks', 'components', 'contacts', 'documents'].includes(resource)
-        ? 'GET'
-        : 'PUT',
+      method: ['channels', 'layout'].includes(resource) ? 'PUT' : 'GET',
     })
     assert.equal(result.status, 503)
     assert.equal((await result.json()).error.code, 'CONFIG')

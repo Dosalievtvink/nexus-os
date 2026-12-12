@@ -8,6 +8,7 @@ import {
   CircleAlert,
   Database,
   LayoutDashboard,
+  Waypoints,
   LogOut,
   RefreshCw,
   Search,
@@ -18,6 +19,9 @@ import { activeModules, type Dashboard, type Change, type Preferences, type Mark
 import { Bell, Command, FolderKanban, ListTodo, Boxes, ContactRound, Files, Ellipsis } from 'lucide-react'
 import dynamic from 'next/dynamic'
 const Work = dynamic(() => import('./work'), { loading: () => <p role="status">Загрузка проектов…</p> })
+const Interactions = dynamic(() => import('./interactions'), {
+  loading: () => <p role="status">Загрузка истории…</p>,
+})
 const Directory = dynamic(() => import('./directory'), {
   loading: () => <p role="status">Загрузка карточек…</p>,
 })
@@ -38,6 +42,7 @@ const icons = {
   contacts: ContactRound,
   vault: Files,
   catalog: Database,
+  interactions: Waypoints,
   events: Activity,
   notifications: Bell,
   settings: Settings2,
@@ -101,17 +106,17 @@ function SignIn({ reload }: { reload: () => void }) {
 
 function Navigation({ section }: { section: string }) {
   const more = useRef<HTMLDialogElement>(null)
-  const secondary = ['contacts', 'vault', 'events', 'settings']
+  const secondary = ['contacts', 'vault', 'interactions', 'events', 'settings']
   const extra = sections.filter((m) => secondary.includes(m.id))
   return (
     <>
       <nav aria-label="Разделы">
         {sections
           .filter((m) => m.id !== 'notifications')
-          .map(({ id, name, icon: Icon }) => (
+          .map(({ id, name, routes, icon: Icon }) => (
             <Link
               key={id}
-              href={'/' + id}
+              href={routes[0]}
               className={'nav-' + id + (secondary.includes(id) ? ' navSecondary' : '')}
               aria-label={name}
               aria-current={section === id ? 'page' : undefined}
@@ -138,11 +143,11 @@ function Navigation({ section }: { section: string }) {
             <X size={17} />
           </button>
         </div>
-        {extra.map(({ id, name, icon: Icon }) => (
+        {extra.map(({ id, name, routes, icon: Icon }) => (
           <Link
             aria-current={section === id ? 'page' : undefined}
             key={id}
-            href={'/' + id}
+            href={routes[0]}
             onClick={() => more.current?.close()}
           >
             <Icon size={18} />
@@ -395,6 +400,7 @@ export default function Console({ section }: { section: string }) {
             />
           )}
           {section === 'catalog' && <Catalog data={data} />}
+          {section === 'interactions' && <Interactions data={data} offline={offline} />}
           {section === 'events' && <Events data={data} />}
           {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}
           {section === 'settings' && channelsFirst && channels}

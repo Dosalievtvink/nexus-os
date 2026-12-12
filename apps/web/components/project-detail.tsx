@@ -230,7 +230,9 @@ function History({ project: p, data }: { project: Project; data: Dashboard }) {
     <section className="card">
       <div className="row">
         <h2>История проекта</h2>
-        <small>Последние 50 событий</small>
+        <Link className="action" href={'/core/interactions?entityId=' + p.id}>
+          Взаимодействия <ArrowUpRight size={15} />
+        </Link>
       </div>
       {p.activity.map((e) => {
         const item =

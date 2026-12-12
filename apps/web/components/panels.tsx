@@ -272,7 +272,9 @@ export function Events({ data, compact = false }: { data: Dashboard; compact?: b
             <ArrowUpRight size={18} />
           </Link>
         ) : (
-          <Activity size={18} />
+          <Link className="action" href="/core/interactions">
+            Взаимодействия <ArrowUpRight size={16} />
+          </Link>
         )}
       </div>
       {data.events.slice(0, compact ? 3 : 20).map((e) => {
