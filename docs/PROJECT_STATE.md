@@ -24,7 +24,9 @@
 
 ## NEXUS OS v0.1 · 13.12.2026
 
-[Production](https://nexus-os-jade-eta.vercel.app/dashboard) · Vercel Hobby, Node 24, исходники 260fc75. После ошибки разрешения путей @/ при первой сборке TypeScript и типы Node объявлены в apps/web, установка выполняется для всех workspaces с devDependencies. Повторная сборка READY. В Production действуют четыре защищённые переменные. Лимит веб-загрузки в production 4 500 000 байт, локально 5 МиБ.
+[Production](https://nexusosv1.vercel.app/dashboard) · Vercel Hobby, Node 24, исходники 260fc75. После ошибки разрешения путей @/ при первой сборке TypeScript и типы Node объявлены в apps/web, установка выполняется для всех workspaces с devDependencies. Повторная сборка READY. В Production действуют четыре защищённые переменные. Лимит веб-загрузки в production 4 500 000 байт, локально 5 МиБ.
+
+13.12.2026 · После смены NEXUS_ORIGIN повторный деплой READY. HTTPS через Node fetch на новом домене — /dashboard 200, /api/v1/dashboard без входа 401, POST /api/v1/session с пустым объектом 400 при новом Origin и 403 при прежнем. Сессия не создавалась. Старый /dashboard вернул 307 на новый /dashboard. Вход владельца с MFA на новом адресе остаётся проверить.
 
 Проверены GET health 200, восемь приватных запросов без входа 401 с no-store, POST setup и запрос входа с чужим Origin 403, отсутствие кода TOTP 400. Edge на 320 и 390 px показал форму входа с тремя обязательными полями без горизонтальной прокрутки и приватной навигации. У Supabase Auth health 200, CORE и interactions для anon вернули 401, список Storage пуст. Проверки CRUD и целостности файла через тот же облачный проект описаны ниже. Положительный вход с MFA, запись и скачивание с нового домена пока не подтверждены. Новый полный прогон тестов не выполнялся.
 

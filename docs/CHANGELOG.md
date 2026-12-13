@@ -2,6 +2,8 @@
 
 ## NEXUS OS v0.1 · 13.12.2026
 
+Основной адрес изменён на [nexusosv1.vercel.app](https://nexusosv1.vercel.app/dashboard). Обновлён NEXUS_ORIGIN, настроено перенаправление 307 с nexus-os-jade-eta.vercel.app.
+
 Опубликована веб-версия на Vercel Hobby. Исправлена сборка монорепозитория и проверка размера файла для production. Сохранены MFA и закрытый Storage. Шлюз MQTT остаётся отдельным процессом. [Приёмка](HANDOFF.md).
 
 ## 13.12.2026 · SCADA, NEXUS NODE и файлы
