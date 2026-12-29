@@ -24,3 +24,13 @@ for(const [name,text,user,type,secret,status,expected] of [
  assert.equal(res.status,status)
  if(expected)assert.ok(sent.includes(expected));else assert.equal(calls,0)
 })
+for(const old of ['', 'https://other.invalid'])test('setup '+old,async()=>{
+ let current=old, writes=0
+ const req=new Request('https://test.invalid',{method:'POST',headers:{'x-telegram-bot-api-secret-token':env.TG_WEBHOOK_SECRET},body:'{"action":"setup"}'})
+ const r=await handle(req,{...env,SUPABASE_URL:'https://wcxrudhuoynchmcqxskz.supabase.co'},async(u,o)=>{
+   if(u.endsWith('/setWebhook')){writes++;current=JSON.parse(o.body).url}
+   return Response.json({ok:true,result:{username:'nexuskgBot',url:current}})
+ })
+ assert.equal(r.status,old?409:200)
+ assert.equal(writes,old?0:1)
+})
