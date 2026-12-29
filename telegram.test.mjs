@@ -38,3 +38,13 @@ for(const old of ['', 'https://other.invalid'])test('setup '+old,async()=>{
  assert.equal(r.status,old?409:200)
  assert.equal(writes,old?0:1)
 })
+for(const [cmd,path] of [['/tasks','/tasks?new=1'],['/projects','/projects?new=1'],['🌐 NEXUS OS','/engineering'],['/status','/tasks']])test('links '+cmd,async()=>{
+ let sent
+ const req=new Request('https://test.invalid',{method:'POST',headers:{'x-telegram-bot-api-secret-token':env.TG_WEBHOOK_SECRET},body:JSON.stringify({message:{from:{id:42,is_bot:false},chat:{type:'private',id:42},text:cmd}})})
+ await handle(req,env,async(u,o)=>{
+   if(u.endsWith('/sendMessage'))sent=JSON.parse(o.body)
+   return Response.json({projects:9,tasks:3,ok:true})
+ })
+ assert.ok(sent.reply_markup.inline_keyboard.flat().some(b=>b.url==='https://nexusosv1.vercel.app'+path))
+ if(cmd==='/status')assert.match(sent.text,/\d\d:\d\d · Бишкек/)
+})
