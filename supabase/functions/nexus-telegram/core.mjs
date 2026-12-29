@@ -1,6 +1,12 @@
+export async function summaryKey({BOT_TOKEN,TG_WEBHOOK_SECRET,TG_OWNER_ID}) {
+  const utf=new TextEncoder()
+  const k=await crypto.subtle.importKey('raw',utf.encode(BOT_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const signed=await crypto.subtle.sign('HMAC',k,utf.encode('nexus.summary.v1/'+TG_OWNER_ID+'/'+TG_WEBHOOK_SECRET))
+  return Array.from(new Uint8Array(signed),b=>b.toString(16).padStart(2,'0')).join('')
+}
 export async function handle(request, env, http = fetch) {
   const {BOT_TOKEN:token, TG_OWNER_ID:owner, TG_WEBHOOK_SECRET:secret,
-    NEXUS_OWNER_ID:uid, SUPABASE_URL:url, TG_PUBLISHABLE_KEY:key, TG_OWNER_JWT:jwt,NEXUS_ORIGIN:site='https://nexusosv1.vercel.app'}=env
+    SUPABASE_URL:url, SUPABASE_ANON_KEY:key,NEXUS_ORIGIN:site='https://nexusosv1.vercel.app'}=env
   const reply = status => new Response(null,{status})
   if(request.method!=='POST') return reply(405)
   if(!token || !/^[1-9]\d+$/.test(owner||'') ||
@@ -32,32 +38,24 @@ export async function handle(request, env, http = fetch) {
   const cmd=msg.text.split(/[@\s]/)[0]
   const buttons=[['📊','🔄'],['🌐','ℹ️']]
   const keyboard=[['📊 Сводка','🔄 Обновить'],['🌐 NEXUS OS','ℹ️ Помощь']]
-  let text='NEXUS OS • Главное меню\nВыбери действие.'
+  let text='NEXUS OS • Главное меню'
   if(cmd==='/status'||buttons[0].includes(cmd)){
-    if(!jwt || !uid || !key) text='Сводка недоступна. Доступ бота к проектам и задачам ещё не настроен.'
-    else try {
-      if(!jwt || !url || !key?.startsWith('sb_publishable_') ||
-        !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uid||''))throw Error()
-      async function read(path,count=false){
-        const r=await http(url+'/rest/v1/'+path,{method:count?'HEAD':'GET',
-          headers:{apikey:key,Authorization:'Bearer '+jwt,Prefer:'count=exact'},signal:AbortSignal.timeout(3000)})
-        if(!r.ok)throw Error()
-        if(!count)return r.json()
-        const n=r.headers.get('content-range')?.split('/').pop()
-        if(!/^\d+$/.test(n||''))throw Error()
-        return n
-      }
-      const profiles=await read('profiles?select=id&active=eq.true&id=eq.'+uid)
-      if(profiles.length!==1||profiles[0].id!==uid) return reply(200)
-      const spaces=await read('workspaces?select=id&owner_id=eq.'+uid+'&limit=2')
-      if(spaces.length!==1||!/^[a-f0-9-]{36}$/i.test(spaces[0].id))throw Error()
-      const [p,t]=await Promise.all(['projects','tasks'].map(table=>read(table+'?select=id&workspace_id=eq.'+spaces[0].id,true)))
-      text='NEXUS OS • Сводка\nПроектов всего — '+p+'\nЗадач всего — '+t+'\nSupabase доступна'
-    }catch{text='Сводка недоступна. Проверь связь с Supabase и настройки владельца.'}
+    try {
+      if(!key || !url)throw Error()
+      const response=await http(url+'/rest/v1/rpc/telegram_summary',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+        headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({access_key:await summaryKey(env)})
+      })
+      if(!response.ok)throw Error()
+      const {projects,tasks}=await response.json()
+      if(![projects,tasks].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error()
+      text='Проектов — '+projects+'\nЗадач — '+tasks
+    }catch{text='Сводка недоступна.'}
   }else if(cmd==='/web'||cmd===buttons[1][0]){
     text=site && /^https:\/\/[a-z0-9.-]+\/?$/i.test(site)?site:'Адрес сайта ещё не настроен.'
   }else if(!['/start','/menu'].includes(cmd)){
-    text='NEXUS OS • S1\n/menu — меню\n/status — все проекты и задачи в цифрах\n/web — открыть сайт\n/help — справка'
+    text='NEXUS OS\n/menu — меню\n/status — все проекты и задачи в цифрах\n/web — открыть сайт\n/help — справка'
   }
   try{
     const r=await http('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',
