@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test'
+
+test('A dashboard profile saved on desktop reaches a second phone-sized session without reload', async ({ page, browser, baseURL }) => {
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, baseURL })
+  const phone = await mobile.newPage()
+  try {
+    await phone.clock.install()
+    await page.goto('/dashboard')
+    await phone.goto('/dashboard')
+    const profile = (client: typeof page) => client.getByRole('combobox', { name: 'Профиль рабочего стола' })
+    await expect(profile(page)).toBeVisible()
+    await expect(profile(phone)).toBeVisible()
+    const original = await profile(phone).inputValue()
+    await expect(profile(page)).toHaveValue(original)
+    await page.getByRole('button', { name: 'Виджеты', exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: 'Настройка виджетов' })
+    await drawer.getByRole('button', { name: 'Создать', exact: true }).click()
+    const name = 'S4 · ' + crypto.randomUUID().slice(0, 6)
+    await drawer.getByLabel('Название профиля').fill(name)
+    const chosen = await drawer.getByRole('combobox', { name: 'Редактируемый профиль' }).inputValue()
+    const visibleWidgets = await page.locator('[data-widget]').count()
+    await drawer.getByRole('button', { name: /^Скрыть · / }).first().click()
+    await drawer.getByRole('button', { name: 'Сохранить профиль' }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(profile(page)).toHaveValue(chosen)
+    await expect(profile(phone)).toHaveValue(original)
+    await phone.clock.fastForward(60_000)
+    await expect(profile(phone)).toHaveValue(chosen)
+    await expect(profile(phone).locator('option:checked')).toHaveText(name)
+    await expect(phone.locator('[data-widget]')).toHaveCount(visibleWidgets - 1)
+    await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  } finally {
+    await mobile.close()
+  }
+})

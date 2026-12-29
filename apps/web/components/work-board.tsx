@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CalendarDays, ChevronRight, Flag, Milestone as MilestoneIcon, Plus } from 'lucide-react'
 import { stages, priorities, type Project, type Stage, type Task, type Priority } from '@nexus/core/projects'
 import type { Controls } from './work-editor'
@@ -37,10 +37,14 @@ export function Board({
   projects,
   controls,
   global = false,
+  onDragChange,
+  taskFocus,
 }: {
   projects: Project[]
   controls: Controls
   global?: boolean
+  onDragChange?: (active: boolean) => void
+  taskFocus?: (projects: Project[]) => ReactNode
 }) {
   useEffect(() => {
     const target = window.location.hash.slice(1)
@@ -50,8 +54,8 @@ export function Board({
   const [q, setQ] = useState('')
   const [drag, setDrag] = useState<{ p: Project; task: Task }>()
   const [over, hover] = useState<Stage>()
-  const items = projects
-    .filter((p) => !filter || p.id === filter)
+  const scope = filter ? projects.filter((project) => project.id === filter) : projects
+  const items = scope
     .flatMap((p) => p.tasks.map((task) => ({ p, task })))
     .filter(({ task }) => task.title.toLowerCase().includes(q.trim().toLowerCase()))
   const current = projects.find((p) => p.id === filter) ?? projects[0]
@@ -71,6 +75,7 @@ export function Board({
     }
   }
   const clear = () => {
+    onDragChange?.(false)
     setDrag(undefined)
     hover(undefined)
   }
@@ -110,6 +115,7 @@ export function Board({
           Создать первый проект <ChevronRight size={15} />
         </Link>
       ) : null}
+      {taskFocus?.(scope)}
       <div className="kanban">
         {(Object.keys(stages) as Stage[]).map((stage) => {
           const cards = items.filter((x) => x.task.stage === stage)
@@ -145,6 +151,7 @@ export function Board({
                     onDragStart={(e) => {
                       e.dataTransfer.effectAllowed = 'move'
                       e.dataTransfer.setData('text/plain', task.id)
+                      onDragChange?.(true)
                       setDrag({ p, task })
                     }}
                     onDragEnd={clear}

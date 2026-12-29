@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { ownerSessionWindow } from './session-policy'
 import { scadaSchema, commandSchema, deviceSchema, deviceReceipt } from '@nexus/core/devices'
 import { cardSchema, cardResult } from '@nexus/core/directory'
 import { activityFilters, interactionSchema, relationshipSchema } from '@nexus/core/interactions'
@@ -48,6 +49,15 @@ export class ApiError extends Error {
   }
 }
 export const cookieName = process.env.NODE_ENV === 'production' ? '__Host-nexus' : 'nexus'
+export const refreshCookieName = cookieName + '-refresh'
+// Invoke only with a Supabase-issued token after authenticated owner verification.
+function ownerSession(token: string, refreshToken: string, expiresIn: number) {
+  const claims: unknown = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'))
+  const window = ownerSessionWindow(claims, expiresIn)
+  if (!window) throw new ApiError('AUTH')
+  return { token, refreshToken, ...window }
+}
+
 const envSchema = z.object({
   SUPABASE_URL: z.url({ protocol: /^https$/ }),
   SUPABASE_PUBLISHABLE_KEY: z.string().startsWith('sb_publishable_'),
@@ -477,16 +487,50 @@ export async function signIn({ email, password, code }: Login) {
   }
   try {
     if (!(await remote(data.access_token))) throw new ApiError('DENIED')
-    return { token: data.access_token, maxAge: Math.min(3600, data.expires_in) }
+    return ownerSession(data.access_token, data.refresh_token, data.expires_in)
   } catch (e) {
     await db.auth.signOut({ scope: 'local' })
     throw e
   }
 }
 
-export async function signOut(request: NextRequest) {
+async function rotateOwnerSession(request: NextRequest) {
+  const refreshToken = request.cookies.get(refreshCookieName)?.value
+  if (!refreshToken) throw new ApiError('AUTH')
+  const { data, error } = await client().auth.refreshSession({ refresh_token: refreshToken })
+  if (error?.status === 429) throw new ApiError('LIMIT')
+  if (error && (!error.status || error.status >= 500)) throw new ApiError('UNAVAILABLE')
+  if (error || !data.session) throw new ApiError('AUTH')
+  const session = data.session
+  if (!(await remote(session.access_token))) throw new ApiError('DENIED')
+  return ownerSession(session.access_token, session.refresh_token, session.expires_in)
+}
+
+export async function refreshOwnerSession(request: NextRequest) {
+  if (isLab(request)) throw new ApiError('AUTH')
   const token = request.cookies.get(cookieName)?.value
-  if (token && !isLab(request)) {
+  if (token) {
+    try {
+      if (!(await remote(token))) throw new ApiError('DENIED')
+      return null // A different tab may already have renewed the shared cookies.
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'AUTH')) throw error
+    }
+  }
+  return rotateOwnerSession(request)
+}
+
+export async function signOut(request: NextRequest) {
+  if (isLab(request)) return
+  let token = request.cookies.get(cookieName)?.value
+  if (!token && request.cookies.has(refreshCookieName)) {
+    try {
+      token = (await rotateOwnerSession(request)).token
+    } catch (error) {
+      if (!(error instanceof ApiError && (error.code === 'AUTH' || error.code === 'DENIED'))) throw error
+    }
+  }
+  if (token) {
     const { error } = await client().auth.admin.signOut(token, 'local')
     if (error && error.status !== 401 && error.status !== 403) throw new ApiError('UNAVAILABLE')
   }

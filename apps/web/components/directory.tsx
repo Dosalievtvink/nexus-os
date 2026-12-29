@@ -18,6 +18,7 @@ import {
 import { eventNames, type Dashboard } from '@nexus/core'
 import {
   cardSection,
+  edithMemoryTag,
   uploadLimit,
   cardPath,
   type Card,
@@ -60,9 +61,11 @@ function Cards({
   project,
   disabled,
   run,
+  memoryOnly = false,
 }: {
   kind: CardKind
   rows: Card[]
+  memoryOnly?: boolean
   project?: Project
   disabled: boolean
   run: Run
@@ -145,7 +148,7 @@ function Cards({
         <div className="directoryList">
           {results.map((c) => (
             <div className="directoryRow" key={c.id}>
-              <Link href={cardPath(kind, c.id) + (project ? '&project=' + project.id : '')}>
+              <Link href={cardPath(kind, c.id) + (project ? '&project=' + project.id : '') + (memoryOnly ? '&memory=1' : '')}>
                 <SymbolTile card={c} />
                 <span className="cardCaption">
                   <strong>{c.title}</strong>
@@ -428,8 +431,11 @@ function DirectoryPage({ id, kind, data, reload, offline }: Props & { id: string
   const contact = kind === 'contact'
   const name = contact ? 'Контакты' : 'The Vault'
   const section = cardSection(kind)
-  const list = section + (project ? '?project=' + project.id : '')
-  const detail = (key: string) => cardPath(kind, key) + (project ? '&project=' + project.id : '')
+  const memoryOnly = !contact && params.get('memory') === '1'
+  const vaultList = section + (project ? '?project=' + project.id : '')
+  const memoryList = vaultList + (project ? '&' : '?') + 'memory=1'
+  const list = memoryOnly ? memoryList : vaultList
+  const detail = (key: string) => cardPath(kind, key) + (project ? '&project=' + project.id : '') + (memoryOnly ? '&memory=1' : '')
   const endpoint = contact ? 'contacts' : 'documents'
   const erased = useRef(false)
   const load = useCallback(async () => {
@@ -486,13 +492,38 @@ function DirectoryPage({ id, kind, data, reload, offline }: Props & { id: string
       fail(e instanceof Error ? e.message : 'Не удалось сохранить изменения')
     }
   }
-  const back = project ? projectPath(project.id, kind) : list
+  const back = project && !memoryOnly ? projectPath(project.id, kind) : list
+  const memoryRows = (rows ?? []).filter((entry) =>
+    sector(entry) === 'active' && entry.tags.includes(edithMemoryTag) && (!project || linked(entry, project.id)),
+  )
+  function exportMemory() {
+    const blob = new Blob([JSON.stringify(memoryRows.map((entry) => ({
+      title: entry.title,
+      notes: entry.notes,
+      source: cardPath('document', entry.id),
+    })), null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'edith-memory.json'
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  function toggleMemory(entry: Card) {
+    const tags = entry.tags.includes(edithMemoryTag)
+      ? entry.tags.filter((tag) => tag !== edithMemoryTag)
+      : [...entry.tags, edithMemoryTag]
+    return run({
+      kind: 'document', action: 'update', id: entry.id, revision: entry.revision,
+      fields: { title: entry.title, notes: entry.notes, url: entry.url, category: entry.category, folder: entry.folder, tags },
+    })
+  }
   return (
     <div className="workRoot stack directory">
       {(id || project) && (
         <Link className="action back" href={back}>
           <ArrowLeft size={16} />
-          {project ? 'К проекту · ' + project.name : name}
+          {memoryOnly ? 'Память Эдит' : project ? 'К проекту · ' + project.name : name}
         </Link>
       )}
       {readError && (
@@ -513,21 +544,34 @@ function DirectoryPage({ id, kind, data, reload, offline }: Props & { id: string
         <>
           <div className="workTitle">
             <div>
-              <h1>{name}</h1>
+              <h1>{memoryOnly ? 'Память Эдит' : name}</h1>
               <p className="muted">
-                {contact
+                {memoryOnly
+                  ? 'Только заметки, которые ты явно добавил в память. Источники хранятся в The Vault.'
+                  : contact
                   ? 'Люди и организации в ваших проектах'
                   : data.local
                     ? 'Документы и ссылки. Файлы остаются в исходном хранилище.'
                     : 'Документы и ссылки. Откройте карточку для загрузки файлов.'}
               </p>
             </div>
-            <button className="primary" disabled={disabled} onClick={() => edit({ mode: 'create' })}>
-              <Plus size={16} />
-              {contact ? 'Новый контакт' : 'Новый документ'}
-            </button>
+            <div className="buttons">
+              {!contact && <Link className="action" href={memoryOnly ? vaultList : memoryList}>
+                {memoryOnly ? 'Все документы' : 'Память Эдит'}
+              </Link>}
+              {memoryOnly ? (
+                <button className="ghost" disabled={disabled || !memoryRows.length} onClick={exportMemory}>Экспорт памяти</button>
+              ) : (
+                <button className="primary" disabled={disabled} onClick={() => edit({ mode: 'create' })}>
+                  <Plus size={16} />
+                  {contact ? 'Новый контакт' : 'Новый документ'}
+                </button>
+              )}
+            </div>
           </div>
-          <Cards {...{ kind, rows, project, disabled, run }} />
+          {memoryOnly && memoryRows.length === 0 ? (
+            <p className="notice">Открой документ в The Vault и нажми «Добавить в память Эдит».</p>
+          ) : <Cards {...{ kind, project, disabled, run, memoryOnly }} rows={memoryOnly ? memoryRows : rows} />}
         </>
       )}
       {card && (
@@ -544,6 +588,11 @@ function DirectoryPage({ id, kind, data, reload, offline }: Props & { id: string
               </div>
             </div>
             <div className="buttons">
+              {!contact && sector(card) === 'active' && (
+                <button className="ghost" disabled={disabled || (!card.tags.includes(edithMemoryTag) && card.tags.length >= 12)} onClick={() => void toggleMemory(card)}>
+                  {card.tags.includes(edithMemoryTag) ? 'Убрать из памяти Эдит' : 'Добавить в память Эдит'}
+                </button>
+              )}
               {!card.archived_at && (
                 <button className="ghost" disabled={disabled} onClick={() => edit({ mode: 'edit', card })}>
                   <Pencil size={15} />

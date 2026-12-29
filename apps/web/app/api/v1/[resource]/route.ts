@@ -22,6 +22,8 @@ import {
   checkOrigin,
   documentBucket,
   cookieName,
+  refreshCookieName,
+  refreshOwnerSession,
   isLab,
   signIn,
   signOut,
@@ -33,14 +35,23 @@ type Context = { params: Promise<{ resource: string }> }
 const reply = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
+const cookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict' as const,
+  path: '/',
+}
+
 function clearAccess(response: NextResponse) {
-  response.cookies.set(cookieName, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    path: '/',
-    maxAge: 0,
-  })
+  for (const name of [cookieName, refreshCookieName])
+    response.cookies.set(name, '', { ...cookieOptions, maxAge: 0 })
+}
+
+function sessionReply(session: NonNullable<Awaited<ReturnType<typeof refreshOwnerSession>>>) {
+  const response = reply({ ok: true })
+  response.cookies.set(cookieName, session.token, { ...cookieOptions, maxAge: session.maxAge })
+  response.cookies.set(refreshCookieName, session.refreshToken, { ...cookieOptions, maxAge: session.refreshMaxAge })
+  return response
 }
 const writes = [
   ['PUT settings', settingsSchema],
@@ -50,6 +61,7 @@ const writes = [
 ] as const
 const counters = {
   login: { start: 0, count: 0 },
+  refresh: { start: 0, count: 0 },
   read: { start: 0, count: 0 },
   write: { start: 0, count: 0 },
 }
@@ -337,16 +349,13 @@ async function handle(request: NextRequest, context: Context) {
       limit('login', 10)
       const parsed = loginSchema.safeParse(await body(request))
       if (!parsed.success) throw new ApiError('INVALID')
-      const session = await signIn(parsed.data)
-      const response = reply({ ok: true })
-      response.cookies.set(cookieName, session.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/',
-        maxAge: session.maxAge,
-      })
-      return response
+      return sessionReply(await signIn(parsed.data))
+    }
+    if (action === 'POST refresh') {
+      if (!request.cookies.has(refreshCookieName)) throw new ApiError('AUTH')
+      limit('refresh', 20)
+      const session = await refreshOwnerSession(request)
+      return session ? sessionReply(session) : reply({ ok: true })
     }
     if (logout) {
       clearCookie = true

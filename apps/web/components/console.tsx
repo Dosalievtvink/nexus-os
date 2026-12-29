@@ -40,6 +40,7 @@ const Arsenal = dynamic(() => import('./arsenal'), {
   loading: () => <p role="status">Загрузка оборудования…</p>,
 })
 import { Mark } from './mark'
+import { Radar } from './radar'
 import { Catalog, Events, Overview, Settings } from './panels'
 import { Banner, Channels, Inbox } from './inbox'
 import { api, Failure } from './api'
@@ -58,6 +59,7 @@ const icons = {
   timeline: History,
   interactions: Waypoints,
   events: Activity,
+  radar: CircleAlert,
   notifications: Bell,
   settings: Settings2,
 }
@@ -128,6 +130,7 @@ function Navigation({ section }: { section: string }) {
     'timeline',
     'interactions',
     'events',
+    'radar',
     'settings',
   ]
   const extra = sections.filter((m) => secondary.includes(m.id))
@@ -436,6 +439,7 @@ export default function Console({ section }: { section: string }) {
           {section === 'timeline' && <Timeline data={data} offline={offline} />}
           {section === 'interactions' && <Interactions data={data} offline={offline} />}
           {section === 'events' && <Events data={data} />}
+          {section === 'radar' && <Radar data={data} offline={offline} unavailable={!!failure} loading={loading} onRefresh={reload} />}
           {section === 'notifications' && <Inbox data={data} mark={mark} disabled={loading || offline} />}
           {section === 'settings' && channelsFirst && channels}
           {section === 'settings' && <Settings data={data} save={save} disabled={loading || offline} />}

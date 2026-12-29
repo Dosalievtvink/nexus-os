@@ -19,7 +19,7 @@ import {
 
 export type Editor =
   | { kind: 'project'; project?: Project }
-  | { kind: 'task'; project: Project; task?: Task; milestoneId?: string }
+  | { kind: 'task'; project: Project; task?: Task; milestoneId?: string; draftTitle?: string }
   | { kind: 'milestone'; project: Project; milestone?: Milestone }
   | { kind: 'resource'; project: Project; type: Resource['kind']; resource?: Resource }
 
@@ -117,7 +117,7 @@ function TaskInputs({
     <>
       <label>
         Название задачи
-        <input autoFocus required maxLength={120} name="title" defaultValue={task?.title} />
+        <input autoFocus required maxLength={120} name="title" defaultValue={task?.title ?? item.draftTitle} />
       </label>
       <label>
         Проект

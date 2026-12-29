@@ -24,6 +24,7 @@ import {
   type WorkResult,
 } from '@nexus/core/projects'
 import { api } from './api'
+import { TaskFocus } from './task-focus'
 import { useRecords } from './use-records'
 import { WorkEditor, type Controls, type Editor } from './work-editor'
 import { Detail, ProjectStatus } from './project-detail'
@@ -196,6 +197,9 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
   const [writeError, setWriteError] = useState('')
   const [editor, setEditor] = useState<Editor>()
   const opened = useRef(false)
+  const editing = useRef(false)
+  const dragging = useRef(false)
+  const isInteracting = useCallback(() => editing.current || dragging.current, [])
   const list = section === 'tasks'
   const create = params.get('new') === '1'
   const archive = params.get('archive') === '1'
@@ -217,11 +221,16 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
     readError,
     refresh,
     execute,
-  } = useRecords(data.fetchedAt, reload, load, (command: Command, request_id: string) =>
-    api<WorkResult>(command.action.startsWith('task.') ? 'tasks' : 'projects', 'POST', {
-      ...command,
-      request_id,
-    }),
+  } = useRecords(
+    data.fetchedAt,
+    reload,
+    load,
+    (command: Command, request_id: string) =>
+      api<WorkResult>(command.action.startsWith('task.') ? 'tasks' : 'projects', 'POST', {
+        ...command,
+        request_id,
+      }),
+    list ? isInteracting : undefined,
   )
   useEffect(() => {
     if (!create) {
@@ -231,13 +240,17 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
     if (!projects || opened.current) return
     opened.current = true
     if (list) {
-      if (projects[0]) setEditor({ kind: 'task', project: projects[0] })
+      if (projects[0]) {
+        editing.current = true
+        setEditor({ kind: 'task', project: projects[0] })
+      }
     } else setEditor({ kind: 'project' })
   }, [create, list, projects])
   const controls: Controls = {
     today: dateInZone(data.settings.timezone),
     disabled: busy || offline || !!readError,
     edit(dialog) {
+      editing.current = true
       setEditor(dialog)
       setWriteError('')
     },
@@ -252,6 +265,7 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
     },
   }
   function close(created?: string) {
+    editing.current = false
     setEditor(undefined)
     if (created) router.replace('/projects?id=' + created)
     else if (create) router.replace('/' + section)
@@ -284,7 +298,13 @@ function Workspace({ section, data, reload, offline, id }: Props & { id: string 
                 <FolderKanban size={16} />К проектам
               </Link>
             </div>
-            <Board controls={controls} projects={projects} global />
+            <Board
+              controls={controls}
+              projects={projects}
+              global
+              taskFocus={(scope) => <TaskFocus projects={scope} today={controls.today} controls={controls} />}
+              onDragChange={(active) => { dragging.current = active }}
+            />
           </>
         ) : id ? (
           <Detail

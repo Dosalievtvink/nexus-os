@@ -15,6 +15,7 @@ import {
 import { eventNames, type Dashboard } from '@nexus/core'
 import { resourceKinds, taskCounts, type Project, type Resource } from '@nexus/core/projects'
 import { Board, DueLabel, PriorityLabel, Roadmap } from './work-board'
+import { TaskFocus } from './task-focus'
 import type { Controls } from './work-editor'
 
 export function ProjectStatus({ value }: { value: string | null }) {
@@ -367,6 +368,7 @@ export function Detail({
               )}
             </section>
           </div>
+          {!p.archived_at && p.status !== 'Completed' && <TaskFocus projects={[p]} today={controls.today} projectId={p.id} controls={controls} />}
           <section className="card">
             <div className="row">
               <h2>План проекта</h2>

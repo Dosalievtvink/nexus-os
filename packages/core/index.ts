@@ -255,6 +255,13 @@ export const modules = [
   },
   {
     ...ownerModule,
+    id: 'radar',
+    name: 'Радар',
+    description: 'Важные сигналы NEXUS',
+    routes: ['/radar'],
+  },
+  {
+    ...ownerModule,
     id: 'events',
     name: 'Журнал событий',
     description: 'Последние действия',

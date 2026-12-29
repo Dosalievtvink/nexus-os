@@ -568,3 +568,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.taskFocus {
+  overflow-wrap: anywhere;
+}
+.taskFocus p {
+  margin-top: 6px;
+}
+.taskFocus ul {
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+}
+.taskFocus li a {
+  color: var(--accent);
+}

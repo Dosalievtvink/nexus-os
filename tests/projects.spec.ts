@@ -166,6 +166,78 @@ test('Project, roadmap, board, history and reversible archive', async ({ page, r
   }
 })
 
+test('Task board syncs a second client, retries quietly and preserves a draft', async ({ page, browser }) => {
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const phone = await phoneContext.newPage()
+  const draft = 'Несохранённый черновик'
+  const suffix = crypto.randomUUID().slice(0, 6)
+  const original = 'Задача · ' + suffix
+  const edited = 'Изменено с телефона · ' + suffix
+  const third = 'Повторно изменено · ' + suffix
+  const dialog = page.getByRole('dialog')
+  const saveOnPhone = async (name: string) => {
+    const form = phone.getByRole('dialog')
+    await form.getByLabel('Название задачи').fill(name)
+    await form.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(form).toHaveCount(0)
+    await expect(phone.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+  try {
+    await page.clock.install()
+    await page.goto('/tasks')
+    await expect(page.getByRole('button', { name: 'Новая задача' })).toBeEnabled()
+    await phone.clock.install()
+    await phone.goto(page.url())
+    await phone.getByRole('button', { name: 'Новая задача' }).click()
+    await saveOnPhone(original)
+    const task = (title: string) => page.getByRole('button', { name: title, exact: true })
+    await page.clock.fastForward(15000)
+    await expect(task(original)).toBeVisible()
+
+    // Drop one background read; the old board stays usable and the next interval recovers.
+    let reads = 0
+    let fail = true
+    await page.route('**/api/v1/tasks?*', async (route) => {
+      reads++
+      if (!fail) return route.continue()
+      fail = false
+      await route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: 'Нет соединения' } } })
+    })
+    await phone.getByRole('button', { name: original, exact: true }).click()
+    await saveOnPhone(edited)
+    const failedRead = page.waitForResponse((r) => r.status() === 503 && r.url().includes('/api/v1/tasks?'))
+    await page.clock.fastForward(15000)
+    await failedRead
+    await expect(task(original)).toBeVisible()
+    await expect(page.locator('.workRoot').getByRole('alert')).toHaveCount(0)
+    await page.clock.fastForward(15000)
+    await expect(task(edited)).toBeVisible()
+
+    await task(edited).click()
+    await dialog.getByLabel('Название задачи').fill(draft)
+    await phone.getByRole('button', { name: edited, exact: true }).click()
+    await saveOnPhone(third)
+    const before = reads
+    await page.clock.fastForward(15000)
+    expect(reads).toBe(before)
+    await expect(dialog.getByLabel('Название задачи')).toHaveValue(draft)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await page.clock.fastForward(15000)
+    await expect(task(third)).toBeVisible()
+
+    // Verify the reverse direction: a desktop status change reaches the phone.
+    await page.getByLabel('Статус задачи · ' + third).selectOption('done')
+    const doneOnDesktop = page.getByRole('region', { name: 'Готово' })
+    const doneOnPhone = phone.getByRole('region', { name: 'Готово' })
+    await expect(doneOnDesktop.getByText(third, { exact: true })).toBeVisible()
+    await phone.clock.fastForward(15000)
+    await expect(doneOnPhone.getByText(third, { exact: true })).toBeVisible()
+  } finally {
+    await phoneContext.close()
+  }
+})
+
 test('Small screens, offline, retry, filtering and forms', async ({ page, context }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   let unavailable = true

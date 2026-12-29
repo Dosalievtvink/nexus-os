@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { DashboardDeadlines } from './dashboard-deadlines'
 import { activeStates } from '@nexus/core/projects'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -184,6 +185,7 @@ export function Overview({
           </Link>
         </div>
       </section>
+      <DashboardDeadlines timezone={data.settings.timezone} snapshot={data.fetchedAt} offline={status === 'offline'} />
       <LayoutBar data={data} save={save} open={() => setEditing(true)} disabled={disabled} />
       <div className={'widgetGrid ' + (standard ? 'standard' : '')} aria-busy={status === 'loading'}>
         {list.map((w) => (
@@ -292,10 +294,10 @@ export function Events({ data, compact = false }: { data: Dashboard; compact?: b
           </Link>
         )}
       </div>
-      {data.events.slice(0, compact ? 3 : 20).map((e) => {
+      {Array.from(new Map(data.events.slice(0, compact ? 3 : 20).map((event) => [event.id, event])).values()).map((e) => {
         const created = e.type === 'workspace.created'
         return (
-          <div key={e.id} className="event">
+          <div key={e.id} id={compact ? undefined : 'event-' + e.id} className="event">
             <span className="recordIcon">{created ? <Database size={16} /> : <Check size={17} />}</span>
             <div>
               {eventNames[e.type] ?? e.type}

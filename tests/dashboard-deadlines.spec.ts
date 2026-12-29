@@ -1,0 +1,23 @@
+import { expect, test } from '@playwright/test'
+
+test('Command Center shows actual task deadlines and the source on a phone-sized viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/tasks')
+  const title = 'Дедлайн для панели · ' + crypto.randomUUID().slice(0, 6)
+  await page.getByRole('button', { name: 'Новая задача' }).click()
+  const editor = page.getByRole('dialog')
+  await editor.getByLabel('Название задачи').fill(title)
+  await editor.getByLabel('Срок').fill('2099-01-01')
+  await editor.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await page.goto('/dashboard')
+  const widget = page.getByRole('region', { name: 'Ближайшие сроки' })
+  const deadline = widget.getByRole('link', { name: title })
+  await expect(deadline).toBeVisible()
+  await expect(widget.locator('time[datetime="2099-01-01"]')).toBeVisible()
+  await expect(widget.getByText('Обновлено:', { exact: false })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await deadline.click()
+  await expect(page).toHaveURL(/\/projects\?id=.+&tab=tasks#task-/)
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeInViewport()
+})

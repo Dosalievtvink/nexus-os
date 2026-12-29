@@ -141,6 +141,44 @@ export function taskCounts(tasks: Task[]) {
   const done = tasks.filter((t) => t.stage === 'done').length
   return { done, open: tasks.length - done, total: tasks.length }
 }
+type TaskContextProject = Pick<Project, 'id' | 'name' | 'status' | 'archived_at' | 'tasks'>
+const priorityRank: Record<Priority, number> = { urgent: 0, high: 1, normal: 2, low: 3 }
+
+// Project/task inputs must come from the caller's authorized CORE read.
+export function taskContext(projects: readonly TaskContextProject[], today: string) {
+  const tasks = projects
+    .filter((project) =>
+      !project.archived_at && project.status !== 'Archived' && project.status !== 'Completed',
+    )
+    .flatMap((project) =>
+      project.tasks
+        .filter((task) => task.stage !== 'done')
+        .map((task) => ({
+          taskId: task.id,
+          projectId: project.id,
+          projectName: project.name,
+          title: task.title,
+          dueOn: task.due_on,
+          priority: task.priority,
+        })),
+    )
+  tasks.sort((a, b) => {
+    if (a.dueOn !== b.dueOn) {
+      if (a.dueOn === null) return 1
+      if (b.dueOn === null) return -1
+      return a.dueOn.localeCompare(b.dueOn)
+    }
+    return priorityRank[a.priority] - priorityRank[b.priority] || a.taskId.localeCompare(b.taskId)
+  })
+  return {
+    open: tasks.length,
+    overdue: tasks.filter((task) => task.dueOn !== null && task.dueOn < today).length,
+    dueToday: tasks.filter((task) => task.dueOn === today).length,
+    nextDeadline: tasks.find((task) => task.dueOn !== null && task.dueOn >= today)?.dueOn ?? null,
+    focus: tasks.slice(0, 3),
+  }
+}
+
 export function dateInZone(timezone: string, now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,

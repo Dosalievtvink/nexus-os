@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { resourceFields } from '@nexus/core/projects'
 
 // The default Vercel request limit is smaller than the private bucket limit.
+export const edithMemoryTag = 'edith-memory'
+
 export const uploadLimit = process.env.NODE_ENV === 'production' ? 4_500_000 : 5 * 1024 * 1024
 
 export const contactCategories = [
