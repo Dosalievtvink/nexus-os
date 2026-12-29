@@ -1,3 +1,4 @@
+import {record} from './records.mjs'
 import {tasks as manageTasks} from './tasks.mjs'
 export async function summaryKey({BOT_TOKEN,TG_WEBHOOK_SECRET,TG_OWNER_ID},scope="summary") {
   const utf=new TextEncoder()
@@ -63,14 +64,23 @@ export async function handle(request, env, http = fetch) {
   }else if(cmd==='/web'||cmd===buttons[1][0]){
     text=base||'Сайт недоступен.'
     if(base)markup=links([['Открыть NEXUS OS','/dashboard']],sections,[['Лаборатория','/engineering'],['Арсенал','/arsenal']])
-  }else if(['/tasks','/projects','/add','/done'].includes(action)){
-    text=await manageTasks(action===cmd?msg:{...msg,text:action},env,http,summaryKey)
+  }else if(cmd==='/tosend'){
+    const parts=msg.text.trim().match(/^\/tosend(?:@\w+)?\s+@([a-zA-Z][a-zA-Z0-9_]{3,31})\s+now\s+([\s\S]+)$/i)
+    if(!parts||encodeURIComponent(parts[2]).length>1600)text='/tosend @username now короткий текст'
+    else{
+      text='Черновик для @'+parts[1]+'. Подтверди отправку в чате.'
+      markup={inline_keyboard:[[{text:'Открыть черновик',url:'https://t.me/'+parts[1]+'?text='+encodeURIComponent(parts[2])}]]}
+    }
+  }else if(['/add','/addadress','/addinst','/deleteinst','/readinst','/updateinst','/update'].includes(cmd)){
+    text=await record(msg,env,http,summaryKey)
+  }else if(['/tasks','/projects','/task','/done'].includes(action)){
+    text=await manageTasks(action==='/task'?{...msg,text:msg.text.replace(/^\/task/,'/add')}:action===cmd?msg:{...msg,text:action},env,http,summaryKey)
     if(base && ['/tasks','/projects'].includes(action)){
       const name=action==='/tasks'?'задачи':'проекты'
       markup=links([['Открыть '+name,action],['＋ Создать на сайте',action+'?new=1']])
     }
   }else if(!['/start','/menu'].includes(cmd)){
-    text='/status — сводка\n/tasks — задачи\n/projects — проекты\n/add код_проекта название — создать задачу\n/done код_задачи — завершить\n/web — разделы\n/menu — меню'
+    text='/add текст\n/addadress адрес (подпись)\n/addinst username\n/readinst\n/updateinst old to new\n/deleteinst username\n/tosend @username now текст\n/status — сводка\n/tasks — задачи\n/projects — проекты\n/task код_проекта название — создать задачу\n/done код_задачи — завершить\n/web — разделы\n/menu — меню'
   }
   try{
     const r=await http('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',
@@ -79,3 +89,4 @@ export async function handle(request, env, http = fetch) {
     return reply(r.ok&&(await r.json()).ok?200:502)
   }catch{return reply(502)}
 }
+

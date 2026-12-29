@@ -7,7 +7,7 @@ export async function tasks(message,env,http,derive) {
   const page=Number(args[0]??1)
   if(list && (args.length>1||!Number.isInteger(page)||page<1||page>1000))return '/'+cmd+' 1'
   if(!list && (!/^[0-9a-f]{8}$/.test(code||'') || (cmd==='add'?(!title||title.length>120||/[\x00-\x1f\x7f]/.test(title)):args.length!==1)))
-    return cmd==='add'?'/add код_проекта название (до 120 символов)':'/done код_задачи'
+    return cmd==='add'?'/task код_проекта название (до 120 символов)':'/done код_задачи'
   if(!list && (!Number.isSafeInteger(message.message_id)||message.message_id<1))return 'Команда недоступна.'
   try {
     const key=env.SUPABASE_ANON_KEY
@@ -23,6 +23,7 @@ export async function tasks(message,env,http,derive) {
     }
     if(!Array.isArray(data?.items))throw Error()
     if(!data.items.length)return page>1?'Список закончился.':cmd==='tasks'?'Нет открытых задач.':'Нет проектов.'
-    return data.items.map(i=>i.code+' · '+i.title).join('\n')+'\n\n'+(cmd==='tasks'?'/done код_задачи':'/add код_проекта название')+(data.more?'\n/'+cmd+' '+(page+1):'')
+    return data.items.map(i=>i.code+' · '+i.title).join('\n')+'\n\n'+(cmd==='tasks'?'/done код_задачи':'/task код_проекта название')+(data.more?'\n/'+cmd+' '+(page+1):'')
   }catch{return list?'Список недоступен.':'Статус неизвестен. Проверь /tasks.'}
 }
+
