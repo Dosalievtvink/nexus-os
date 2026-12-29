@@ -1,7 +1,8 @@
-export async function summaryKey({BOT_TOKEN,TG_WEBHOOK_SECRET,TG_OWNER_ID}) {
+import {tasks as manageTasks} from './tasks.mjs'
+export async function summaryKey({BOT_TOKEN,TG_WEBHOOK_SECRET,TG_OWNER_ID},scope="summary") {
   const utf=new TextEncoder()
   const k=await crypto.subtle.importKey('raw',utf.encode(BOT_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign'])
-  const signed=await crypto.subtle.sign('HMAC',k,utf.encode('nexus.summary.v1/'+TG_OWNER_ID+'/'+TG_WEBHOOK_SECRET))
+  const signed=await crypto.subtle.sign('HMAC',k,utf.encode('nexus.'+scope+'.v1/'+TG_OWNER_ID+'/'+TG_WEBHOOK_SECRET))
   return Array.from(new Uint8Array(signed),b=>b.toString(16).padStart(2,'0')).join('')
 }
 export async function handle(request, env, http = fetch) {
@@ -36,8 +37,9 @@ export async function handle(request, env, http = fetch) {
   if(msg?.chat?.type!=='private'||msg.from?.is_bot!==false||String(msg.from.id)!==owner||
      String(msg.chat.id)!==owner||typeof msg.text!=='string') return reply(200)
   const cmd=msg.text.split(/[@\s]/)[0]
+  const action=cmd==='📋'?'/tasks':cmd==='📁'?'/projects':cmd
   const buttons=[['📊','🔄'],['🌐','ℹ️']]
-  const keyboard=[['📊 Сводка','🔄 Обновить'],['🌐 NEXUS OS','ℹ️ Помощь']]
+  const keyboard=[['📊 Сводка','🔄 Обновить'],['📋 Задачи','📁 Проекты'],['🌐 NEXUS OS','ℹ️ Помощь']]
   const base=/^https:\/\/[a-z0-9.-]+\/?$/i.test(site)?site.replace(/\/$/,''):''
   const links=(...rows)=>({inline_keyboard:rows.map(row=>row.map(([text,path])=>({text,url:base+path})))})
   const sections=[['Задачи','/tasks'],['Проекты','/projects']]
@@ -61,13 +63,14 @@ export async function handle(request, env, http = fetch) {
   }else if(cmd==='/web'||cmd===buttons[1][0]){
     text=base||'Сайт недоступен.'
     if(base)markup=links([['Открыть NEXUS OS','/dashboard']],sections,[['Лаборатория','/engineering'],['Арсенал','/arsenal']])
-  }else if(cmd==='/tasks'||cmd==='/projects'){
-    const tasks=cmd==='/tasks'
-    text=tasks?'Задачи':'Проекты'
-    if(base)markup=links([[tasks?'Открыть задачи':'Открыть проекты',cmd],[tasks?'＋ Создать задачу':'＋ Создать проект',cmd+'?new=1']])
-    else text='Сайт недоступен.'
+  }else if(['/tasks','/projects','/add','/done'].includes(action)){
+    text=await manageTasks(action===cmd?msg:{...msg,text:action},env,http,summaryKey)
+    if(base && ['/tasks','/projects'].includes(action)){
+      const name=action==='/tasks'?'задачи':'проекты'
+      markup=links([['Открыть '+name,action],['＋ Создать на сайте',action+'?new=1']])
+    }
   }else if(!['/start','/menu'].includes(cmd)){
-    text='/status — сводка\n/tasks — задачи\n/projects — проекты\n/web — разделы\n/menu — меню'
+    text='/status — сводка\n/tasks — задачи\n/projects — проекты\n/add код_проекта название — создать задачу\n/done код_задачи — завершить\n/web — разделы\n/menu — меню'
   }
   try{
     const r=await http('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',
