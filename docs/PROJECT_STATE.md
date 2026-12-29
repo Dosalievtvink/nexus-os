@@ -155,3 +155,7 @@ Windows, Node 24, PGlite, Next.js 16.5.1, Edge. По UR-04 проверены з
 ## Границы
 
 Локальный Git master, remote не задан. Облачный Supabase настроен. Нет подтверждённого деплоя веб-приложения, подключений Telegram, AI, GitHub, Vercel, облачного MQTT или физического оборудования. [Очередь](TASKS.md) · [Передача](HANDOFF.md).
+
+## Telegram S1 · 30.12.2026
+
+Node 24, автономный Telegram webhook. Проверки см. в HANDOFF.
