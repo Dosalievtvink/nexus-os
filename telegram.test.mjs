@@ -8,6 +8,7 @@ for(const [name,text,user,type,secret,status,expected] of [
  ['guest','/status',33,'private',null,200],
  ['group','/menu',42,'group',null,200],
  ['menu','/start',42,'private',null,200,'Главное меню'],
+ ['website','/web',42,'private',null,200,'https://nexusosv1.vercel.app'],
  ['counts','📊 Сводка',42,'private',null,200,'Задач всего — 3'],
  ['failure','/status',42,'private',null,200,'недоступна']
 ])test(name,async()=>{

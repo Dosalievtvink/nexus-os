@@ -1,6 +1,6 @@
 export async function handle(request, env, http = fetch) {
   const {BOT_TOKEN:token, TG_OWNER_ID:owner, TG_WEBHOOK_SECRET:secret,
-    NEXUS_OWNER_ID:uid, SUPABASE_URL:url, TG_PUBLISHABLE_KEY:key, TG_OWNER_JWT:jwt,NEXUS_ORIGIN:site}=env
+    NEXUS_OWNER_ID:uid, SUPABASE_URL:url, TG_PUBLISHABLE_KEY:key, TG_OWNER_JWT:jwt,NEXUS_ORIGIN:site='https://nexusosv1.vercel.app'}=env
   const reply = status => new Response(null,{status})
   if(request.method!=='POST') return reply(405)
   if(!token || !/^[1-9]\d+$/.test(owner||'') ||
@@ -34,7 +34,8 @@ export async function handle(request, env, http = fetch) {
   const keyboard=[['📊 Сводка','🔄 Обновить'],['🌐 NEXUS OS','ℹ️ Помощь']]
   let text='NEXUS OS • Главное меню\nВыбери действие.'
   if(cmd==='/status'||buttons[0].includes(cmd)){
-    try {
+    if(!jwt || !uid || !key) text='Сводка недоступна. Доступ бота к проектам и задачам ещё не настроен.'
+    else try {
       if(!jwt || !url || !key?.startsWith('sb_publishable_') ||
         !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uid||''))throw Error()
       async function read(path,count=false){
